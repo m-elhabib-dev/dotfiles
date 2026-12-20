@@ -33,6 +33,13 @@
 !claude/
 !claude/**
 
+!gtk-3.0/
+!gtk-3.0/catppuccin.css
+!gtk-3.0/settings.ini
+!gtk-4.0/
+!gtk-4.0/catppuccin.css
+!gtk-4.0/settings.ini
+
 !yazi/
 !yazi/**
 

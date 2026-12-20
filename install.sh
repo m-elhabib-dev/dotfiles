@@ -44,7 +44,15 @@ link_all() {
         for c in alacritty eww kitty mako nvim sway swaync waybar wofi yazi starship.toml; do
             [[ -e $c ]] && link "$c" "$HOME/.config/$c"
         done
+        for c in gtk-{3,4}.0/{catppuccin.css,settings.ini}; do link "$c" "$HOME/.config/$c"; done
     fi
+    # gtk.css itself stays local: the GNOME extension Kiwi edits it
+    local v css
+    for v in 3 4; do
+        css=$HOME/.config/gtk-$v.0/gtk.css
+        grep -qs 'url("catppuccin.css")' "$css" && continue
+        printf '@import url("catppuccin.css");\n%s\n' "$(cat "$css" 2>/dev/null)" > "$css.new" && mv -f "$css.new" "$css"
+    done
     link .zshrc "$HOME/.zshrc"
     link tmux.conf "$HOME/.tmux.conf"
 
@@ -192,11 +200,18 @@ tmux_plugins() {
 themes() {
     local tmp rc=0
     tmp=$(mktemp -d)
-    # MacTahoe GTK + icon/cursor themes, installed under the names sway/config sets
-    if [[ ! -d $HOME/.local/share/themes/Tahoe-Neo-Dark ]]; then
-        git clone --depth=1 https://github.com/vinceliuice/MacTahoe-gtk-theme "$tmp/gtk" &&
-            (cd "$tmp/gtk" && bash ./install.sh -n Tahoe-Neo -d "$HOME/.local/share/themes" </dev/null) || rc=1
+    # Catppuccin GTK theme; only its sources, the repo also carries large release archives
+    if [[ ! -d $HOME/.themes/Catppuccin-Mauve-Dark ]]; then
+        git clone --depth=1 --filter=blob:none --sparse \
+            https://github.com/Fausto-Korpsvart/Catppuccin-GTK-Theme "$tmp/gtk" &&
+            git -C "$tmp/gtk" sparse-checkout set --no-cone '/themes/*' '!/themes/release/' &&
+            (cd "$tmp/gtk/themes" && BATCH_MODE=true bash ./install.sh -a mauve -m dark -d "$HOME/.themes" </dev/null) || rc=1
+        [[ -f $HOME/.themes/Catppuccin-Mauve-Dark/gtk-4.0/gtk.css ]] || rc=1
     fi
+    if has flatpak; then
+        flatpak override --user --filesystem='~/.themes' --env=GTK_THEME=Catppuccin-Mauve-Dark || rc=1
+    fi
+    # MacTahoe icon/cursor themes, installed under the names sway/config sets
     if [[ ! -d $HOME/.local/share/icons/Tahoe-Neo ]]; then
         git clone --depth=1 https://github.com/vinceliuice/MacTahoe-icon-theme "$tmp/icon" &&
             (cd "$tmp/icon" && bash ./install.sh -n Tahoe-Neo -d "$HOME/.local/share/icons" </dev/null) || rc=1

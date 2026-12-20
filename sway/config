@@ -242,7 +242,7 @@ exec ~/.local/bin/auto-dnd watch
 exec ~/.local/bin/charger-notify watch
 
 exec_always {
-    gsettings set org.gnome.desktop.interface gtk-theme 'Tahoe-Neo-Dark'
+    gsettings set org.gnome.desktop.interface gtk-theme 'Catppuccin-Mauve-Dark'
     gsettings set org.gnome.desktop.interface icon-theme 'Tahoe-Neo-dark'
     gsettings set org.gnome.desktop.interface cursor-theme 'Tahoe-Neo-dark'
     gsettings set org.gnome.desktop.interface cursor-size 32
