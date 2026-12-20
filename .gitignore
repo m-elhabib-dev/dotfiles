@@ -30,6 +30,9 @@
 !swaync/
 !swaync/**
 
+!claude/
+!claude/**
+
 !yazi/
 !yazi/**
 

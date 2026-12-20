@@ -48,7 +48,13 @@ link_all() {
     link .zshrc "$HOME/.zshrc"
     link tmux.conf "$HOME/.tmux.conf"
 
-    chmod +x bin/*/* waybar/scripts/*
+    # Claude Code hook (registered in ~/.claude/settings.json by claude_hooks)
+    link claude/hooks/notify-finish.sh "$HOME/.claude/hooks/notify-finish.sh"
+    # make D-Bus start swaync, not mako, if both are installed
+    link swaync/org.freedesktop.Notifications.service \
+        "$HOME/.local/share/dbus-1/services/org.freedesktop.Notifications.service"
+
+    chmod +x bin/*/* waybar/scripts/* claude/hooks/*
     for f in bin/*/*; do link "$f" "$HOME/.local/bin/${f##*/}"; done
     # drop links left behind by renamed/removed scripts
     find "$HOME/.local/bin" -maxdepth 1 -xtype l -lname "$REPO/*" -print -delete
@@ -108,6 +114,9 @@ PACKAGES=(
     opendoas ripgrep fd-find gcc gcc-c++ make
     # media / capture
     grim slurp swappy wl-clipboard wf-recorder ImageMagick mpv yt-dlp libnotify pulseaudio-utils
+    pipewire-utils sound-theme-freedesktop xdg-user-dirs
+    # webcam bubble
+    gtk4 gtk4-layer-shell gstreamer1 gstreamer1-plugins-good gstreamer1-plugin-gtk4
     # system (power-profile, brightness, hub-dim)
     brightnessctl ddcutil tuned powertop iw upower util-linux python3-gobject python3-cairo
     gtk-layer-shell
@@ -218,6 +227,35 @@ wallpaper() {
     [[ -f $(cat sway/wallpaper 2>/dev/null) ]] || printf '%s\n' "$dir/hp.jpg" > sway/wallpaper
 }
 
+charger_sounds() {
+    # louder copies of the freedesktop plug/unplug sounds, for charger-notify
+    local dir=$HOME/.local/share/sounds/charger f
+    mkdir -p "$dir" || return 1
+    for f in power-plug power-unplug; do
+        [[ -s $dir/$f.wav ]] && continue
+        ffmpeg -v error -nostdin -y -i "/usr/share/sounds/freedesktop/stereo/$f.oga" \
+            -af "volume=20dB,alimiter=limit=0.95:level=false:attack=1:release=30,adelay=200:all=1,apad=pad_dur=0.2" \
+            -ar 48000 "$dir/$f.wav" || { rm -f "$dir/$f.wav"; return 1; }
+    done
+}
+
+claude_hooks() {
+    # add the notification hook to Claude Code's settings, keeping everything already there
+    local file=$HOME/.claude/settings.json new
+    mkdir -p "$HOME/.claude"
+    [[ -s $file ]] || echo '{}' > "$file"
+    new=$(jq '
+        def add(event; matcher; mode):
+            if any(.hooks[event][]?.hooks[]?; (.command // "") | contains("notify-finish.sh " + mode)) then .
+            else .hooks[event] += [matcher + {hooks: [{type: "command", timeout: 10,
+                command: ("~/.claude/hooks/notify-finish.sh " + mode + " 2>/dev/null || true")}]}] end;
+        add("UserPromptSubmit"; {}; "start")
+        | add("Stop"; {}; "finish")
+        | add("Notification"; {matcher: "permission_prompt|elicitation_dialog|agent_needs_input"}; "input")
+        | add("PreToolUse"; {matcher: "AskUserQuestion"}; "input")' "$file") || return 1
+    printf '%s\n' "$new" > "$file"
+}
+
 services() {
     sudo systemctl enable --now tuned bluetooth
 }
@@ -238,6 +276,8 @@ step "Installing tmux plugins" tmux_plugins
 step "Installing GTK, icon and cursor themes" themes
 step "Installing fonts" fonts
 step "Installing wallpaper" wallpaper
+step "Creating charger sounds" charger_sounds
+step "Adding Claude Code notifications" claude_hooks
 step "Enabling services" services
 step "Installing Neovim plugins" nvim_plugins
 

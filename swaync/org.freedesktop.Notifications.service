@@ -1,0 +1,4 @@
+# Takes precedence over the mako and swaync files in /usr/share, so mako is never auto-started
+[D-BUS Service]
+Name=org.freedesktop.Notifications
+Exec=/usr/bin/swaync

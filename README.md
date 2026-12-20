@@ -20,6 +20,7 @@ My personal Linux desktop and development environment configuration files.
 ```text
 .
 ├── alacritty/
+├── claude/       # Claude Code notification hook
 ├── bin/          # custom scripts, linked into ~/.local/bin by install.sh
 ├── eww/
 ├── tmux.conf
@@ -42,7 +43,7 @@ Custom scripts live in `bin/<group>/` and are symlinked (flat) into `~/.local/bi
 | Group | Scripts |
 |---|---|
 | `desktop/` | `wallpaper-pick` (Mod+W), `wallpaper-set`, `clock-start`, `clock-colors`, `notify-focused`, `auto-dnd` |
-| `capture/` | `screenshot`, `screen-record` |
+| `capture/` | `screenshot`, `screen-record`, `webcam` (bubble overlay), `vertical-camera` |
 | `system/` | `power-profile`, `power-profile-menu`, `session-menu`, `brightness`, `charger-notify`, `dev-cleanup` |
 | `sway/` | `sway-launch` (login session), `workspace-toggle`, `keyboard-layout-next` |
 | `media/` | `video-browser`, `yt-download` |
@@ -65,6 +66,7 @@ Then log out and pick **Sway** on the login screen (or run `sway-launch` from a 
 - installs Rust (rust-analyzer, rustfmt, stylua) and builds eww
 - oh-my-zsh + zsh-autosuggestions/zsh-syntax-highlighting, zsh as login shell, `/etc/doas.conf` (`sudo` is aliased to `doas`)
 - tmux plugins, the MacTahoe GTK/icon/cursor themes (as `Tahoe-Neo`), JetBrainsMono Nerd Font, the default wallpaper (`wallpapers/hp.jpg` → `~/sources/wallpapers`)
+- louder charger sounds, and the Claude Code notification hook (merged into `~/.claude/settings.json`)
 - Neovim plugins (pinned by `nvim/lazy-lock.json`)
 
 A step that fails doesn't stop the run; failed steps are listed at the end. `./install.sh --links` only redoes the linking.

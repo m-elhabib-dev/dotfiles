@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# vertical-camera — record vertical (9:16) video or photos from the OBSBOT Meet SE.
+#
+#   vertical-camera            record video  -> ~/Videos/Camera/vertical-<time>.mp4
+#   vertical-camera photo      take a photo  -> ~/Pictures/Camera/vertical-<time>.jpg
+#
+# A preview window shows the vertical frame (mirrored, like a selfie camera).
+# Close it (q / Esc / Super+Shift+Q) to stop the video, or to take the photo.
+#
+# Default: the camera is mounted turned on its side (as set up 2026-11-14),
+# so the 1920x1080 frame is rotated 90° back -> full 1080x1920 vertical.
+#
+# Options (put after the mode, or alone):
+#   --other-way    picture is upside down? camera was turned the other way
+#   --landscape    camera is back in normal horizontal position:
+#                  crop the centre 9:16 strip instead (608x1080)
+set -euo pipefail
+
+MODE=video
+TRANSFORM="transpose=2"            # rotate 90° counter-clockwise
+for arg in "$@"; do
+  case "$arg" in
+    video|photo)   MODE=$arg ;;
+    --other-way)   TRANSFORM="transpose=1" ;;   # rotate 90° clockwise
+    --landscape)   TRANSFORM="crop=608:1080" ;;
+    -h|--help)     sed -n '2,17p' "$0"; exit 0 ;;
+    *) echo "unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
+
+notify() { notify-send -a "Vertical Camera" "$@" 2>/dev/null || true; }
+fail()   { notify -u critical "Vertical Camera" "$1"; echo "$1" >&2; exit 1; }
+
+CAM=$(ls /dev/v4l/by-id/*OBSBOT*-video-index0 2>/dev/null | head -1) || true
+[[ -n "$CAM" ]] || fail "OBSBOT camera not found — is it plugged in?"
+
+STAMP=$(date +%Y-%m-%d_%H-%M-%S)
+TMP=$(mktemp -d)
+FIFO=$TMP/preview.nut
+mkfifo "$FIFO"
+FFLOG=$TMP/ffmpeg.log
+
+VIDEO_IN=(-thread_queue_size 512 -f v4l2 -ts mono2abs -input_format mjpeg
+          -video_size 1920x1080 -framerate 30 -i "$CAM")
+PREVIEW_OUT=(-map "[pv]" -c:v rawvideo -pix_fmt yuv420p -f nut "$FIFO")
+
+if [[ "$MODE" == video ]]; then
+  OUT_DIR=$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")/Camera
+  OUT=$OUT_DIR/vertical-$STAMP.mp4
+  # Mic: the noise-suppressed EasyEffects source if it's running, else the default mic
+  MIC=default
+  pactl list short sources 2>/dev/null | grep -q easyeffects_source && MIC=easyeffects_source
+  ARGS=("${VIDEO_IN[@]}"
+        -thread_queue_size 512 -f pulse -i "$MIC"
+        -filter_complex "[0:v]${TRANSFORM},split[rec][p];[p]hflip,scale=-2:720[pv]"
+        -map "[rec]" -map 1:a -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p
+        -c:a aac -b:a 160k -movflags +faststart "$OUT.part.mp4"
+        "${PREVIEW_OUT[@]}")
+  TITLE="Vertical Camera — ● REC (close to stop)"
+else
+  OUT_DIR=$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Camera
+  OUT=$OUT_DIR/vertical-$STAMP.jpg
+  # Keep overwriting one JPEG with the newest frame; the last one becomes the photo
+  ARGS=("${VIDEO_IN[@]}"
+        -filter_complex "[0:v]${TRANSFORM},split[rec][p];[p]hflip,scale=-2:720[pv]"
+        -map "[rec]" -r 10 -q:v 2 -update 1 -f image2 "$TMP/latest.jpg"
+        "${PREVIEW_OUT[@]}")
+  TITLE="Vertical Camera — 📷 close to take photo"
+fi
+mkdir -p "$OUT_DIR"
+
+ffmpeg -hide_banner -loglevel error -nostdin -y "${ARGS[@]}" 2>"$FFLOG" &
+FF=$!
+
+# If ffmpeg dies early (camera busy etc.), unblock the FIFO so ffplay exits
+( wait_ff() { while kill -0 "$FF" 2>/dev/null; do sleep 0.5; done; }
+  wait_ff; exec 3<>"$FIFO" ) 2>/dev/null &
+WATCH=$!
+
+ffplay -hide_banner -loglevel quiet -window_title "$TITLE" \
+       -fflags nobuffer -flags low_delay -framedrop -i "$FIFO" || true
+
+# Preview closed: stop ffmpeg cleanly so the file is finalized
+kill -INT "$FF" 2>/dev/null || true
+wait "$FF" 2>/dev/null || true
+kill "$WATCH" 2>/dev/null || true
+
+if [[ "$MODE" == video ]]; then
+  if [[ -s "$OUT.part.mp4" ]]; then
+    mv "$OUT.part.mp4" "$OUT"
+    notify "Video saved" "$OUT"
+    echo "$OUT"
+  else
+    rm -f "$OUT.part.mp4"
+    fail "Recording failed: $(tail -n 3 "$FFLOG" | tr '\n' ' ')"
+  fi
+else
+  if [[ -s "$TMP/latest.jpg" ]]; then
+    mv "$TMP/latest.jpg" "$OUT"
+    notify "Photo saved" "$OUT"
+    echo "$OUT"
+  else
+    fail "Photo failed: $(tail -n 3 "$FFLOG" | tr '\n' ' ')"
+  fi
+fi
+rm -rf "$TMP"
