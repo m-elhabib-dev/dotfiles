@@ -29,7 +29,9 @@
         "custom/sep",
     	"sway/language",
         "custom/sep",
-        "clock"
+        "clock",
+        "custom/sep",
+        "custom/notification"
     ],
 
     "sway/workspaces": {
@@ -68,6 +70,26 @@
 
     "sway/language": {
     "format": "{short}"
+    },
+
+    "custom/notification": {
+        "exec": "swaync-client -swb",
+        "return-type": "json",
+        "format": "{icon} {text}",
+        "format-icons": {
+            "default": "\uf0f3",
+            "dnd-none": "\uf1f6",
+            "dnd-notification": "\uf1f6",
+            "dnd-inhibited-none": "\uf1f6",
+            "dnd-inhibited-notification": "\uf1f6",
+            "inhibited-none": "\uf1f6",
+            "inhibited-notification": "\uf1f6"
+        },
+        "on-click": "swaync-client -t -sw",
+        "on-click-right": "swaync-client -d -sw",
+        "on-click-middle": "swaync-client -C -sw",
+        "escape": true,
+        "tooltip": false
     },
 
     "custom/powermode": {

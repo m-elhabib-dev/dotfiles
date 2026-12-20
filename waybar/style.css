@@ -311,3 +311,26 @@ tooltip {
 #custom-patrak.late {
     color: @red;
 }
+
+
+/* =========================
+   Notifications (SwayNC)
+   ========================= */
+
+#custom-notification {
+    color: @overlay1;
+    padding: 0 8px 0 5px;
+}
+
+#custom-notification.notification {
+    color: @mauve;
+}
+
+#custom-notification.dnd-none,
+#custom-notification.dnd-notification,
+#custom-notification.inhibited-none,
+#custom-notification.inhibited-notification,
+#custom-notification.dnd-inhibited-none,
+#custom-notification.dnd-inhibited-notification {
+    color: @peach;
+}

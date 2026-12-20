@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# charger-notify: notification + sound when the charger is plugged or unplugged,
+# and warnings at 20% and 10% battery.
+# Usage: charger-notify {watch|plug|unplug|low|critical}   (all but watch just preview the alert)
+
+set -u
+
+AC=${CHARGER_AC:-/sys/class/power_supply/AC/online}
+BAT=${CHARGER_BAT:-/sys/class/power_supply/BAT0/capacity}
+ICONS=$HOME/.config/swaync/icons
+# boosted copies of the freedesktop power-plug/power-unplug sounds
+SOUNDS=$HOME/.local/share/sounds/charger
+SPEAKER=alsa_output.pci-0000_00_1f.3.analog-stereo
+LOUD=${CHARGER_VOLUME:-100%}
+
+# Play on the laptop speakers at $LOUD whatever their volume or mute state, then put both back.
+# Headphones are never boosted: they get the sound at their current volume.
+play() {
+    local file=$1 port vol mute
+    port=$(LC_ALL=C pactl -f json list sinks | jq -r --arg s "$SPEAKER" '.[] | select(.name == $s) | .active_port')
+    if [ "$port" != analog-output-speaker ]; then
+        pw-play "$file"
+        return
+    fi
+    [ "$(pactl get-default-sink)" != "$SPEAKER" ] && pw-play "$file" &
+    (
+        flock 9   # a quick replug must not save the boosted volume as the normal one
+        vol=$(LC_ALL=C pactl get-sink-volume "$SPEAKER" | grep -oE '[0-9]+%' | head -1)
+        mute=$(LC_ALL=C pactl get-sink-mute "$SPEAKER" | awk '{print $2}')
+        [ -n "$vol" ] && [ -n "$mute" ] || exit 1
+        trap 'pactl set-sink-volume "$SPEAKER" "$vol"; pactl set-sink-mute "$SPEAKER" "$mute"' EXIT
+        trap 'exit 1' INT TERM HUP
+        pactl set-sink-volume "$SPEAKER" "$LOUD"
+        pactl set-sink-mute "$SPEAKER" 0
+        timeout 5 pw-play --target "$SPEAKER" "$file"
+    ) 9>"${XDG_RUNTIME_DIR:-/tmp}/charger-notify.lock"
+    wait
+}
+
+alert() {
+    local title icon sound
+    if [ "$1" = 1 ]; then
+        title="Charger connected" icon=charger-on sound=power-plug
+    else
+        title="Charger disconnected" icon=charger-off sound=power-unplug
+    fi
+    play "$SOUNDS/$sound.wav" &
+    # the synchronous hint makes a quick replug replace the old popup instead of stacking
+    popup normal "$icon" "$title" "Battery $(cat "$BAT")%"
+}
+
+popup() {   # popup <urgency> <icon> <title> <body>
+    ~/.local/bin/notify-focused -u "$1" -a Power -i "$ICONS/$2.svg" \
+        -h string:x-canonical-private-synchronous:charger "$3" "$4"
+}
+
+# critical popups stay on screen; plugging in replaces them with "Charger connected"
+low() {
+    if [ "$1" = 10 ]; then
+        play "$SOUNDS/power-unplug.wav" &
+        popup critical battery-critical "Battery critical" "$(cat "$BAT")% left. Plug in the charger now."
+    else
+        pw-play --volume 0.4 /usr/share/sounds/freedesktop/stereo/dialog-warning.oga &
+        popup normal battery-low "Battery low" "$(cat "$BAT")% left"
+    fi
+}
+
+watch() {
+    local last now rc cap warned=100   # warned: lowest level already announced on this discharge
+    last=$(cat "$AC")
+    while :; do
+        read -r -t "${CHARGER_POLL:-60}" _; rc=$?
+        [ "$rc" -gt 0 ] && [ "$rc" -le 128 ] && break   # udevadm ended; above 128 is just the timeout
+        # sway is gone (logged out): the next session starts its own watcher
+        swaymsg -t get_version >/dev/null 2>&1 || exit 0
+        now=$(cat "$AC")
+        if [ "$now" != "$last" ]; then
+            last=$now
+            alert "$now"
+        fi
+        if [ "$now" = 1 ]; then warned=100; continue; fi
+        cap=$(cat "$BAT")
+        if [ "$cap" -le 10 ] && [ "$warned" -gt 10 ]; then
+            warned=10; low 10
+        elif [ "$cap" -le 20 ] && [ "$warned" -gt 20 ]; then
+            warned=20; low 20
+        fi
+    done < <(exec udevadm monitor --udev --subsystem-match=power_supply)
+}
+
+case "${1:-}" in
+    watch)  watch ;;
+    plug)   alert 1; wait ;;
+    unplug) alert 0; wait ;;
+    low)    low 20; wait ;;
+    critical) low 10; wait ;;
+    *)      echo "Usage: ${0##*/} {watch|plug|unplug|low|critical}" >&2; exit 1 ;;
+esac

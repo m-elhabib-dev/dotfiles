@@ -1,0 +1,253 @@
+/* SwayNC, Catppuccin Mocha: tickets printed out of Waybar.
+   No outlines. A ticket is a surface0 sheet hanging from the bar with a torn
+   bottom edge; the sender is the solid colour block on the left (icons/). */
+:root {
+  --paper: #313244;
+  --paper-hover: #45475a;
+  --ink: #cdd6f4;
+  --ink-soft: #a6adc8;
+  --ink-faint: #7f849c;
+  --mauve: #cba6f7;
+  --red: #f38ba8;
+  --crust: #11111b;
+  --base: #1e1e2e;
+
+  --cc-bg: var(--base);
+  --noti-border-color: transparent;
+  --noti-bg: 49, 50, 68;
+  --noti-bg-alpha: 1;
+  --noti-bg-darker: var(--crust);
+  --noti-bg-hover: transparent;
+  --noti-bg-focus: transparent;
+  --noti-bg-alt: var(--base);
+  --noti-close-bg: var(--crust);
+  --noti-close-bg-hover: var(--red);
+  --text-color: var(--ink);
+  --text-color-disabled: #6c7086;
+  --bg-selected: var(--mauve);
+  --border: none;
+  --border-radius: 0;
+  --notification-icon-size: 64px;
+  --notification-app-icon-size: 18px;
+  --notification-group-icon-size: 18px;
+  --notification-shadow: none;
+  --font-size-summary: 14px;
+  --font-size-body: 13px;
+  --mpris-album-art-overlay: rgba(17, 17, 27, 0.78);
+  --mpris-button-hover: var(--paper-hover);
+  --mpris-album-art-icon-size: 64px;
+  --mpris-album-art-shadow: none;
+}
+
+* {
+  font-family: "JetBrains Mono", "Font Awesome 6 Free", monospace;
+  border-radius: 0;
+}
+
+/* ---- ticket ---- */
+.notification-row .notification-background {
+  padding: 0 12px 8px 12px;
+}
+.notification-row .notification-background .notification,
+.notification-group.collapsed .notification-row .notification,
+.notification-group.collapsed:hover .notification-row:not(:only-child) .notification {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0 0 8px 0;
+  filter: drop-shadow(0 3px 0 var(--crust));
+  background-color: transparent;
+  background-image: url("icons/tear.svg"), linear-gradient(var(--paper), var(--paper));
+  background-position: left bottom, left top;
+  background-repeat: repeat-x, no-repeat;
+  background-size: 24px 8px, 100% calc(100% - 7px);
+}
+.notification-row .notification-background .notification:hover {
+  background-image: url("icons/tear-hover.svg"), linear-gradient(var(--paper-hover), var(--paper-hover));
+}
+.notification-row .notification-background .notification .notification-default-action,
+.notification-row .notification-background .notification .notification-default-action:hover {
+  padding: 0;
+  background: transparent;
+}
+.notification-row .notification-background .notification .notification-default-action .notification-content .image {
+  margin: 0 12px 0 0;
+  border-radius: 0;
+  background: transparent;
+}
+.notification-row .notification-background .notification .notification-default-action .notification-content .app-icon {
+  -gtk-icon-shadow: none;
+  margin: 4px 16px;
+}
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box {
+  padding: 8px 10px 8px 0;
+}
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .summary {
+  font-weight: 800;
+}
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .body {
+  color: var(--ink-soft);
+}
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .time {
+  color: var(--ink-faint);
+  font-size: 11px;
+  font-weight: normal;
+}
+.notification-row .notification-background .notification .notification-default-action .notification-content .body-image {
+  background: transparent;
+}
+
+/* a collapsed group shows only its newest ticket */
+.notification-group.collapsed .notification-row:not(:last-child) .notification {
+  opacity: 0;
+}
+
+/* tear-off strip for the buttons */
+.notification-row .notification-background .notification .notification-alt-actions {
+  padding: 0;
+  border-top: 2px dashed var(--base);
+}
+.notification-row .notification-background .notification .notification-action {
+  margin: 0;
+}
+.notification-row .notification-background .notification .notification-action > button {
+  background: transparent;
+  color: var(--mauve);
+  border: none;
+  box-shadow: none;
+  padding: 4px 12px;
+  min-height: 22px;
+  font-size: 13px;
+  font-weight: bold;
+}
+.notification-row .notification-background .notification .notification-action > button:hover {
+  background: var(--mauve);
+  color: var(--crust);
+}
+
+/* critical: a run of hazard tape across the top */
+.notification-row .notification-background .notification.critical .notification-default-action {
+  padding-top: 8px;
+  background: repeating-linear-gradient(-45deg, var(--red) 0, var(--red) 8px, var(--crust) 8px, var(--crust) 16px) top left / 100% 8px no-repeat;
+}
+
+.close-button,
+.close-button:hover {
+  border-radius: 0;
+  margin: 0;
+  min-width: 22px;
+  min-height: 22px;
+}
+.close-button:hover {
+  color: var(--crust);
+}
+
+/* ---- panel: the rest of the roll ---- */
+.control-center {
+  border: none;
+  border-radius: 0;
+}
+.widget {
+  margin: 0;
+  padding: 10px 12px;
+}
+.widget-title > label {
+  font-size: 22px;
+  font-weight: 800;
+}
+.widget-title > button,
+.notification-group .notification-group-buttons button {
+  background: var(--paper);
+  color: var(--ink);
+  border: none;
+  box-shadow: none;
+  font-size: 13px;
+  min-height: 0;
+  padding: 5px 10px;
+}
+.widget-title > button:hover,
+.notification-group .notification-group-buttons button:hover {
+  background: var(--mauve);
+  color: var(--crust);
+}
+.widget-dnd label {
+  font-size: 14px;
+}
+.widget-dnd switch {
+  background: var(--paper);
+  border: none;
+  border-radius: 0;
+  padding: 3px;
+}
+.widget-dnd switch:checked {
+  background: #fab387;
+}
+.widget-dnd switch slider {
+  background: var(--ink);
+  border-radius: 0;
+  box-shadow: none;
+  min-width: 16px;
+  min-height: 16px;
+}
+.widget-dnd switch:checked slider {
+  background: var(--crust);
+}
+.widget-mpris .widget-mpris-player {
+  margin: 4px 0 10px 0;
+  border-radius: 0;
+}
+.widget-mpris .widget-mpris-player .mpris-overlay {
+  padding: 12px;
+}
+.widget-mpris .widget-mpris-player .mpris-overlay .widget-mpris-title {
+  font-size: 14px;
+}
+.widget-mpris .widget-mpris-player .mpris-overlay .widget-mpris-subtitle {
+  font-size: 12px;
+}
+
+/* sliders: solid blocks instead of line and knob */
+.widget-volume,
+.widget-backlight {
+  background: transparent;
+}
+.widget-volume label {
+  color: #f9e2af;
+}
+.widget-backlight label {
+  color: #fab387;
+}
+scale trough,
+scale highlight {
+  min-height: 16px;
+  border: none;
+  border-radius: 0;
+}
+scale trough,
+progressbar trough {
+  background: var(--paper);
+}
+scale.horizontal highlight,
+progressbar progress {
+  background: var(--mauve);
+}
+.widget-volume scale.horizontal highlight {
+  background: #f9e2af;
+}
+.widget-backlight scale.horizontal highlight {
+  background: #fab387;
+}
+scale.horizontal slider {
+  min-width: 4px;
+  min-height: 16px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: var(--ink);
+  box-shadow: none;
+  outline: none;
+}
+.control-center .control-center-list-placeholder {
+  color: var(--ink-faint);
+}

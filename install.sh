@@ -41,7 +41,7 @@ link_all() {
     # configs (no-op when the repo itself is ~/.config)
     if [[ $REPO != "$HOME/.config" ]]; then
         # tmux.conf goes to ~/.tmux.conf only: under ~/.config/tmux, tpm would look for plugins there
-        for c in alacritty eww kitty mako nvim sway waybar wofi yazi starship.toml; do
+        for c in alacritty eww kitty mako nvim sway swaync waybar wofi yazi starship.toml; do
             [[ -e $c ]] && link "$c" "$HOME/.config/$c"
         done
     fi
@@ -101,7 +101,7 @@ repos() {
 
 PACKAGES=(
     # desktop
-    sway swaybg swaylock waybar wofi mako kanshi swayosd gammastep clipman blueman
+    sway swaybg swaylock waybar wofi SwayNotificationCenter kanshi swayosd gammastep clipman blueman
     pavucontrol xdg-desktop-portal-wlr nautilus firefox
     # terminal / cli
     kitty alacritty neovim tmux zsh git curl unzip jq zoxide fzf eza fastfetch btop yazi

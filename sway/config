@@ -197,9 +197,11 @@ bindsym $mod+Shift+BackSpace exec ~/.local/bin/session-menu
 bindsym $mod+Shift+Delete exec ~/.local/bin/power-profile-menu
 
 # Notification Controls
-bindsym $mod+z exec makoctl dismiss
-bindsym $mod+Shift+z exec makoctl dismiss -a
-bindsym $mod+x exec makoctl invoke
+bindsym $mod+z exec swaync-client --hide-latest
+bindsym $mod+Shift+z exec swaync-client --hide-all
+bindsym $mod+x exec swaync-client -a 0
+bindsym $mod+n exec swaync-client -t -sw
+bindsym $mod+Shift+n exec swaync-client -d -sw
 
 # Wallpaper Selector (Super + W)
 bindsym $mod+w exec ~/.local/bin/wallpaper-pick
@@ -231,7 +233,13 @@ default_floating_border normal
 
 # Startup Applications
 exec waybar
-exec mako
+exec swaync
+
+# Hold back popups during fullscreen games
+exec ~/.local/bin/auto-dnd watch
+
+# Notification and sound when the charger is plugged or unplugged
+exec ~/.local/bin/charger-notify watch
 
 exec_always {
     gsettings set org.gnome.desktop.interface gtk-theme 'Tahoe-Neo-Dark'

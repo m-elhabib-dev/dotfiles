@@ -1,13 +1,4 @@
 #!/bin/bash
-# notify-focused <notify-send args>: show the notification on the currently focused monitor (mako)
-cfg="$HOME/.config/mako/config"
-out=$(swaymsg -t get_outputs | jq -r '.[] | select(.focused) | .name')
-if [ -n "$out" ] && ! grep -qx "output=$out" "$cfg"; then
-    if grep -q '^output=' "$cfg"; then
-        sed -i "s|^output=.*|output=$out|" "$cfg"
-    else
-        sed -i "1i output=$out" "$cfg"
-    fi
-    makoctl reload
-fi
+# notify-focused <notify-send args>: show the notification on the currently focused monitor.
+# SwayNC has no fixed output configured, so sway already opens its popups on the focused one.
 exec notify-send "$@"

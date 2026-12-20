@@ -12,6 +12,7 @@ unload_mix() {
 
 if pgrep -x wf-recorder >/dev/null; then
     pkill -INT -x wf-recorder
+    swaync-client -sw -Ir screen-recording >/dev/null 2>&1
     "$HOME/.local/bin/notify-focused" -a Recording -i media-record -h string:x-canonical-private-synchronous:rec "Recording stopped" "Finalizing video..."
     while pgrep -x wf-recorder >/dev/null; do sleep 0.2; done
     unload_mix
@@ -66,6 +67,7 @@ sleep 0.5
 if pgrep -x wf-recorder >/dev/null; then
     bar
     "$HOME/.local/bin/notify-focused" -a Recording -i media-record -h string:x-canonical-private-synchronous:rec "Recording started" "$(basename "$file")  -  press Super+F10 to stop"
+    setsid -f "$HOME/.local/bin/auto-dnd" recording >/dev/null 2>&1
 else
     unload_mix
     "$HOME/.local/bin/notify-focused" -u critical -a Recording -i dialog-error "Recording failed" "wf-recorder did not start"

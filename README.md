@@ -11,7 +11,7 @@ My personal Linux desktop and development environment configuration files.
 * Window Manager: Sway
 * Status Bar: Waybar
 * Launcher: Wofi
-* Notifications: Mako
+* Notifications: SwayNC (Catppuccin "ticket" theme)
 * Prompt: Starship
 * File Manager: Yazi
 
@@ -23,9 +23,10 @@ My personal Linux desktop and development environment configuration files.
 ├── bin/          # custom scripts, linked into ~/.local/bin by install.sh
 ├── eww/
 ├── tmux.conf
-├── mako/
+├── mako/         # previous notification daemon, kept as a fallback
 ├── nvim/
 ├── sway/
+├── swaync/       # notification panel, theme and pixel-art icons
 ├── waybar/
 ├── wofi/
 ├── yazi/
@@ -40,9 +41,9 @@ Custom scripts live in `bin/<group>/` and are symlinked (flat) into `~/.local/bi
 
 | Group | Scripts |
 |---|---|
-| `desktop/` | `wallpaper-pick` (Mod+W), `wallpaper-set`, `clock-start`, `clock-colors`, `notify-focused` |
+| `desktop/` | `wallpaper-pick` (Mod+W), `wallpaper-set`, `clock-start`, `clock-colors`, `notify-focused`, `auto-dnd` |
 | `capture/` | `screenshot`, `screen-record` |
-| `system/` | `power-profile`, `power-profile-menu`, `session-menu`, `brightness`, `dev-cleanup` |
+| `system/` | `power-profile`, `power-profile-menu`, `session-menu`, `brightness`, `charger-notify`, `dev-cleanup` |
 | `sway/` | `sway-launch` (login session), `workspace-toggle`, `keyboard-layout-next` |
 | `media/` | `video-browser`, `yt-download` |
 

@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# auto-dnd: hold back popups while recording the screen or playing a fullscreen game.
+# They still land in the SwayNC panel, and critical ones still pop up.
+# Usage: auto-dnd watch            follow sway windows and inhibit during fullscreen games
+#        auto-dnd recording        inhibit until wf-recorder exits
+
+set -u
+
+add()    { swaync-client -sw -Ia "$1" >/dev/null 2>&1; }
+remove() { swaync-client -sw -Ir "$1" >/dev/null 2>&1; }
+
+gaming() {
+    swaymsg -t get_tree | jq -e '[.. | objects | select(.pid? and .fullscreen_mode? > 0)
+        | (.app_id // .window_properties.class // "")
+        | select(test("^steam_app_|^gamescope$|\\.exe$"; "i"))] | length > 0' >/dev/null
+}
+
+case "${1:-}" in
+    watch)
+        on=0
+        remove game
+        while read -r _; do
+            if gaming; then
+                [ "$on" = 0 ] && add game && on=1
+            elif [ "$on" = 1 ]; then
+                remove game; on=0
+            fi
+        done < <(echo start; exec swaymsg -t subscribe -m '["window"]')
+        remove game ;;
+    recording)
+        pid=$(pgrep -x wf-recorder | head -1)
+        [ -n "$pid" ] || exit 0
+        add screen-recording
+        tail --pid="$pid" -f /dev/null
+        remove screen-recording ;;
+    *)  echo "Usage: ${0##*/} {watch|recording}" >&2; exit 1 ;;
+esac
