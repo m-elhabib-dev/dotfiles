@@ -34,10 +34,18 @@ mkdir -p "$output_dir"
 if [ "$audio_format" != "" ]
 then
 echo "Downloading Audio"
-yt-dlp -o "$output_template" --extract-audio --audio-format "$audio_format" "$url"  --cookies-from-browser firefox
+yt-dlp \
+  --js-runtimes deno \
+  --remote-components ejs:npm \
+  --cookies-from-browser firefox \
+-o "$output_template" --extract-audio --audio-format "$audio_format" "$url" 
 else
 echo "Downloading Video at ${resolution}p"
-yt-dlp -o "$output_template" -S "res:$resolution" "$url"  --cookies-from-browser firefox
+yt-dlp \
+  --js-runtimes deno \
+  --remote-components ejs:npm \
+  --cookies-from-browser firefox \
+-o "$output_template" -S "res:$resolution" "$url" 
 fi
 
 
