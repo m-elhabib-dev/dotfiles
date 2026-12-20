@@ -13,18 +13,40 @@ exec 9>"${XDG_RUNTIME_DIR:-/tmp}/clock-start.lock"
 flock 9
 
 # Kill every old daemon (including stray ones auto-spawned by `eww open`) and wait.
-eww -c "$CFG" kill 2>/dev/null
+/usr/local/bin/eww -c "$CFG" kill 2>/dev/null
 pkill -x eww 2>/dev/null
 for _ in {1..20}; do pgrep -x eww >/dev/null || break; sleep 0.1; done
 pkill -9 -x eww 2>/dev/null
 
-eww -c "$CFG" daemon || exit 1
+/usr/local/bin/eww -c "$CFG" daemon 9>&- || exit 1
 # Wait until the daemon actually answers, otherwise `eww open` spawns its own.
-for _ in {1..50}; do eww -c "$CFG" ping >/dev/null 2>&1 && break; sleep 0.1; done
+for _ in {1..50}; do /usr/local/bin/eww -c "$CFG" ping >/dev/null 2>&1 && break; sleep 0.1; done
 
-for mon in $(swaymsg -t get_outputs -r | jq -r '.[] | select(.active) | .name'); do
-    eww -c "$CFG" open clock --id "clock-$mon" --arg mon="$mon"
-done
+EWW=/usr/local/bin/eww
+mons=$(swaymsg -t get_outputs -r | jq -r '.[] | select(.active) | .name')
+open_clocks() {
+    for mon in $mons; do
+        $EWW -c "$CFG" open clock --id "clock-$mon" --arg mon="$mon" 9>&-
+    done
+}
+# Healthy = exactly one eww process, it has the GTK override, one clock per output.
+healthy() {
+    local pids; pids=$(pgrep -x eww) || return 1
+    [[ $(wc -w <<<"$pids") -eq 1 ]] || return 1
+    tr '\0' '\n' < "/proc/$pids/environ" | grep -qx "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" || return 1
+    local wins; wins=$($EWW -c "$CFG" active-windows 2>/dev/null)
+    for mon in $mons; do grep -q "^clock-$mon:" <<<"$wins" || return 1; done
+}
+open_clocks
+sleep 0.5
+if ! healthy; then
+    # One clean retry, then tell the user instead of failing silently.
+    pkill -x eww; sleep 0.5; pkill -9 -x eww
+    $EWW -c "$CFG" daemon 9>&- || exit 1
+    for _ in {1..50}; do $EWW -c "$CFG" ping >/dev/null 2>&1 && break; sleep 0.1; done
+    open_clocks; sleep 0.5
+    healthy || notify-send -u critical "clock-start" "eww desktop clock failed to start cleanly (outputs: $(echo $mons))"
+fi
 
 # clock-colors calls plain `eww update`; give it the normal config path back.
 if [[ -n $ORIG_XDG_CONFIG_HOME ]]; then export XDG_CONFIG_HOME="$ORIG_XDG_CONFIG_HOME"; else unset XDG_CONFIG_HOME; fi
