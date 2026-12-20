@@ -278,3 +278,36 @@ tooltip {
 @keyframes rec-blink {
     50% { color: @peach; }
 }
+
+
+/* =========================
+   patrak day plan block
+   ========================= */
+
+#custom-patrak {
+    padding: 0 5px;
+}
+
+#custom-patrak.study {
+    color: @sapphire;
+}
+
+#custom-patrak.work {
+    color: @peach;
+}
+
+#custom-patrak.free {
+    color: @overlay1;
+}
+
+#custom-patrak.waiting {
+    color: @subtext0;
+}
+
+#custom-patrak.due {
+    color: @yellow;
+}
+
+#custom-patrak.late {
+    color: @red;
+}

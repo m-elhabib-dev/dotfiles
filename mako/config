@@ -1,4 +1,4 @@
-output=HDMI-A-1
+output=DP-2
 layer=overlay
 # Global Settings
 font=SF Pro Display 11

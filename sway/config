@@ -188,6 +188,7 @@ bindsym $mod+Print exec ~/.local/bin/screen-record full
 bindsym $mod+i exec firefox
 bindsym $mod+e exec nautilus 
 bindsym $mod+Shift+P exec ~/.cargo/bin/patrak
+bindsym $mod+Shift+v exec ~/.local/bin/vertical-camera video
 
 # Power Operations Menu
 bindsym $mod+Shift+BackSpace exec ~/.local/bin/session-menu
@@ -235,8 +236,12 @@ exec mako
 exec_always {
     gsettings set org.gnome.desktop.interface gtk-theme 'Tahoe-Neo-Dark'
     gsettings set org.gnome.desktop.interface icon-theme 'Tahoe-Neo-dark'
-    gsettings set org.gnome.desktop.interface cursor-theme 'Tahoe-Neo-light'
+    gsettings set org.gnome.desktop.interface cursor-theme 'Tahoe-Neo-dark'
+    gsettings set org.gnome.desktop.interface cursor-size 32
 }
+
+# Cursor theme for sway itself and XWayland
+seat seat0 xcursor_theme Tahoe-Neo-dark 32
 
 # exec swaybg -i /home/pasha/sources/wallpapers/wallpaper2.jpg -m fill
 exec_always ~/.local/bin/wallpaper-set
@@ -272,7 +277,11 @@ assign [class="google-chrome"] workspace number 9
 assign [app_id="google-chrome"] workspace number 9
 
 for_window [app_id="mpv" title="^webcam$"] floating enable, sticky enable, border none
+for_window [title="^Vertical Camera"] floating enable
+for_window [app_id="io.github.nokse22.teleprompter"] floating enable, resize set 900 300, move position center
 
-# webcam circle: bigger / smaller
-bindsym $mod+Prior [title="^webcam$"] resize grow width 100 px, resize grow height 100 px
-bindsym $mod+Next [title="^webcam$"] resize shrink width 100 px, resize shrink height 100 px
+# webcam bubble (~/.local/bin/webcam, a layer-shell overlay: stays above fullscreen apps)
+# bigger / smaller, and toggle round bubble <-> full screen
+bindsym $mod+Prior exec webcam grow
+bindsym $mod+Next exec webcam shrink
+bindsym $mod+Shift+f exec webcam toggle

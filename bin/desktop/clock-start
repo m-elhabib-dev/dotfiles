@@ -1,8 +1,31 @@
 #!/bin/bash
-# Start eww desktop widgets. The daemon gets an empty XDG_CONFIG_HOME so the user's
-# ~/.config/gtk-3.0/gtk.css (window { background: @base }) doesn't paint behind the widgets.
-eww kill 2>/dev/null
-XDG_CONFIG_HOME="$HOME/.cache/eww-gtk" eww -c "$HOME/.config/eww" daemon || exit 1
-eww open clock --id clock-edp --arg mon=eDP-1
-eww open clock --id clock-hdmi --arg mon=HDMI-A-1
+# Start eww desktop widgets: one clock per active sway output.
+# Every eww call gets an empty XDG_CONFIG_HOME so the user's ~/.config/gtk-3.0/gtk.css
+# (window { background: @base }) doesn't paint behind the widgets -- including any daemon
+# that `eww open` might auto-spawn.
+ORIG_XDG_CONFIG_HOME="${XDG_CONFIG_HOME-}"
+export XDG_CONFIG_HOME="$HOME/.cache/eww-gtk"
+CFG="$HOME/.config/eww"
+mkdir -p "$XDG_CONFIG_HOME"
+
+# Serialize: sway reload + kanshi can fire this at the same time.
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/clock-start.lock"
+flock 9
+
+# Kill every old daemon (including stray ones auto-spawned by `eww open`) and wait.
+eww -c "$CFG" kill 2>/dev/null
+pkill -x eww 2>/dev/null
+for _ in {1..20}; do pgrep -x eww >/dev/null || break; sleep 0.1; done
+pkill -9 -x eww 2>/dev/null
+
+eww -c "$CFG" daemon || exit 1
+# Wait until the daemon actually answers, otherwise `eww open` spawns its own.
+for _ in {1..50}; do eww -c "$CFG" ping >/dev/null 2>&1 && break; sleep 0.1; done
+
+for mon in $(swaymsg -t get_outputs -r | jq -r '.[] | select(.active) | .name'); do
+    eww -c "$CFG" open clock --id "clock-$mon" --arg mon="$mon"
+done
+
+# clock-colors calls plain `eww update`; give it the normal config path back.
+if [[ -n $ORIG_XDG_CONFIG_HOME ]]; then export XDG_CONFIG_HOME="$ORIG_XDG_CONFIG_HOME"; else unset XDG_CONFIG_HOME; fi
 ~/.local/bin/clock-colors "$(cat ~/.config/sway/wallpaper 2>/dev/null)"

@@ -8,7 +8,8 @@
         "custom/powermode",
         "custom/sep",
         "custom/recording",
-        "network"
+        "network",
+        "custom/patrak"
     ],
     "modules-right": [
         "disk",
@@ -81,6 +82,17 @@
         "interval": 1,
         "signal": 8,
         "on-click": "~/.local/bin/screen-record",
+        "tooltip": true
+    },
+
+    "custom/patrak": {
+        "exec": "~/.cargo/bin/patrak bar",
+        "return-type": "json",
+        "restart-interval": 10,
+        "max-length": 45,
+        "on-click": "~/.cargo/bin/patrak gui --page plan",
+        "on-click-right": "~/.cargo/bin/patrak plan start",
+        "on-click-middle": "~/.cargo/bin/patrak plan stop",
         "tooltip": true
     },
 
