@@ -1,3 +1,10 @@
+# Start tmux first, so the rest of this file loads only once (inside tmux)
+if [[ -z "$TMUX" && -o interactive ]]; then
+    exec tmux
+fi
+
+# Add deno completions to search path
+if [[ ":$FPATH:" != *":/home/pasha/.zsh/completions:"* ]]; then export FPATH="/home/pasha/.zsh/completions:$FPATH"; fi
 # If you come from bash you might have to change your $PATH.
 # export PATH=$HOME/bin:$HOME/.local/bin:/usr/local/bin:$PATH
 
@@ -75,7 +82,6 @@ plugins=(
   zsh-syntax-highlighting
   git
   sudo
-  z
   zoxide
   fzf
   docker
@@ -100,6 +106,8 @@ plugins=(
   jsontools
   gh
 )
+ZSH_DISABLE_COMPFIX=true
+zstyle ':omz:update' mode disabled
 source $ZSH/oh-my-zsh.sh
 
 # User configuration
@@ -132,11 +140,7 @@ source $ZSH/oh-my-zsh.sh
 # alias ohmyzsh="mate ~/.oh-my-zsh"
 #
 #
-# zoxide
-eval "$(zoxide init zsh)"
 
-# Better tab history search
-source /usr/share/fzf/shell/key-bindings.zsh
 
 
 
@@ -245,9 +249,6 @@ export ANDROID_HOME=$HOME/Android/Sdk
 
 
 
-if [[ -z "$TMUX" && -o interactive ]]; then
-    exec tmux
-fi
 
 # Ctrl+K: clear screen and scrollback (also clears tmux pane history)
 clear-screen-and-scrollback() {
@@ -259,3 +260,4 @@ zle -N clear-screen-and-scrollback
 bindkey '^K' clear-screen-and-scrollback
 
 
+. "/home/pasha/.deno/env"
