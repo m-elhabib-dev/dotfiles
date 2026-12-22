@@ -117,6 +117,18 @@ bindsym $mod+Shift+8 move container to workspace number 8
 bindsym $mod+Shift+9 move container to workspace number 9
 bindsym $mod+Shift+0 move container to workspace number 10
 
+# Move a whole workspace to the other screen, keeping its number (press again to send it back)
+bindsym $mod+Ctrl+1 exec ~/.local/bin/workspace-toggle send 1
+bindsym $mod+Ctrl+2 exec ~/.local/bin/workspace-toggle send 2
+bindsym $mod+Ctrl+3 exec ~/.local/bin/workspace-toggle send 3
+bindsym $mod+Ctrl+4 exec ~/.local/bin/workspace-toggle send 4
+bindsym $mod+Ctrl+5 exec ~/.local/bin/workspace-toggle send 5
+bindsym $mod+Ctrl+6 exec ~/.local/bin/workspace-toggle send 6
+bindsym $mod+Ctrl+7 exec ~/.local/bin/workspace-toggle send 7
+bindsym $mod+Ctrl+8 exec ~/.local/bin/workspace-toggle send 8
+bindsym $mod+Ctrl+9 exec ~/.local/bin/workspace-toggle send 9
+bindsym $mod+Ctrl+0 exec ~/.local/bin/workspace-toggle send 10
+
 # size
 bindsym $mod+Ctrl+h resize shrink width 10 px
 bindsym $mod+Ctrl+k resize grow height 10 px

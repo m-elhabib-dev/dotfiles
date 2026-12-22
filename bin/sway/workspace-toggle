@@ -3,6 +3,7 @@
 #   watch  track the previously shown workspace on each output (run via exec_always)
 #   back   switch to the previous workspace on the focused output
 #   other  focus the visible workspace on the other output
+#   send N move workspace N (with all its windows) to the other output, keeping its number
 dir="${XDG_RUNTIME_DIR:-/tmp}/sway-ws-tab"
 mkdir -p "$dir"
 
@@ -38,8 +39,15 @@ other)
     target=$(swaymsg -t get_outputs | jq -r '[.[] | select(.active and (.focused | not))][0].name // empty')
     [[ -n $target ]] && swaymsg focus output "$target"
     ;;
+send)
+    [[ $2 =~ ^[0-9]+$ ]] || { echo "usage: ${0##*/} send N" >&2; exit 1; }
+    src=$(swaymsg -t get_workspaces | jq -r --argjson n "$2" '[.[] | select(.num == $n)][0].output // empty')
+    [[ -n $src ]] || exit 0
+    target=$(swaymsg -t get_outputs | jq -r --arg o "$src" '[.[] | select(.active and .name != $o)][0].name // empty')
+    [[ -n $target ]] && swaymsg "workspace number $2; move workspace to output \"$target\""
+    ;;
 *)
-    echo "usage: ${0##*/} watch|back|other" >&2
+    echo "usage: ${0##*/} watch|back|other|send N" >&2
     exit 1
     ;;
 esac
