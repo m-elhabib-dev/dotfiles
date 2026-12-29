@@ -45,7 +45,7 @@ Custom scripts live in `bin/<group>/` and are symlinked (flat) into `~/.local/bi
 |---|---|
 | `desktop/` | `wallpaper-pick` (Mod+W), `wallpaper-set`, `clock-start`, `clock-colors`, `notify-focused`, `auto-dnd` |
 | `capture/` | `screenshot`, `screen-record`, `webcam` (bubble overlay), `vertical-camera` |
-| `system/` | `power-profile`, `power-profile-menu`, `session-menu`, `brightness`, `charger-notify`, `dev-cleanup` |
+| `system/` | `power-profile`, `power-profile-menu`, `session-menu`, `lock-screen`, `brightness`, `charger-notify`, `dev-cleanup` |
 | `sway/` | `sway-launch` (login session), `workspace-toggle`, `keyboard-layout-next` |
 | `media/` | `video-browser`, `yt-download` |
 

@@ -1,0 +1,33 @@
+
+/* ---- added after style.css by bin/system/session-menu ---- */
+
+/* the icons are solid colour blocks, like the senders in SwayNC, so they fill
+   the row from the left edge */
+#entry {
+    padding: 0;
+    margin-bottom: 4px;
+}
+#img {
+    margin: 0 12px 0 20px;
+}
+#text {
+    font-size: 17px;
+}
+/* Power Off: hazard tape, like a critical notification */
+#entry:last-child {
+    margin: 6px 0 0 0;
+    padding-top: 8px;
+    background-image: repeating-linear-gradient(-45deg, @red 0, @red 8px, @crust 8px, @crust 16px);
+    background-repeat: no-repeat;
+    background-position: left top;
+    background-size: 100% 8px;
+}
+#entry:last-child #text {
+    color: @red;
+}
+#entry:last-child:selected {
+    background-color: @red;
+}
+#entry:last-child:selected #text {
+    color: @crust;
+}

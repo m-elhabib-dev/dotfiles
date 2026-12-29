@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Lock the screen: a ticket hanging from the top of the dimmed wallpaper.
+
+Draws one picture per output, then hands over to swaylock, whose ring sits in the
+middle of the ticket (colours in ~/.config/swaylock/config). Whatever goes wrong
+with the drawing, swaylock still starts. Extra arguments go to swaylock.
+"""
+import os
+import signal
+import sys
+
+
+def draw():
+    import json
+    import subprocess
+    import time
+    from pathlib import Path
+
+    from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
+
+    paper, ink, faint = "#313244", "#cdd6f4", "#7f849c"
+    base, crust, mauve = "#1e1e2e", "#11111b", "#cba6f7"
+    fonts = "/usr/share/fonts/jetbrains-mono-fonts/JetBrainsMono-"
+    out = Path(os.environ["XDG_RUNTIME_DIR"]) / "lock-screen"
+    out.mkdir(mode=0o700, exist_ok=True)
+    cache = Path.home() / ".cache/lock-screen"
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    state = Path.home() / ".config/sway/wallpaper"
+    wall = Path(state.read_text().strip()) if state.exists() else None
+
+    def background(w, h):
+        """Dimmed wallpaper, kept between locks: resizing it is the slow part."""
+        if not (wall and wall.is_file()):
+            return Image.new("RGB", (w, h), base)
+        st = wall.stat()
+        cached = cache / f"bg-{w}x{h}-{st.st_ino}-{st.st_mtime_ns}.png"
+        if cached.exists():
+            return Image.open(cached).convert("RGB")
+        for old in cache.glob(f"bg-{w}x{h}-*"):
+            old.unlink()
+        im = Image.open(wall)
+        im.draft("RGB", (w, h))
+        im = ImageOps.fit(im.convert("RGB"), (w, h), Image.Resampling.BILINEAR)
+        im = ImageEnhance.Brightness(im).enhance(0.45)
+        im.save(cached, compress_level=1)
+        return im
+
+    args = []
+    outputs = json.loads(subprocess.run(
+        ["swaymsg", "-rt", "get_outputs"], capture_output=True, timeout=2, check=True).stdout)
+    for o in outputs:
+        if not o["active"]:
+            continue
+        s = o["scale"]
+        w, h = round(o["rect"]["width"] * s), round(o["rect"]["height"] * s)
+        px = lambda v: round(v * s)
+        im = background(w, h)
+        d = ImageDraw.Draw(im)
+
+        def text(xy, value, size, weight, fill, anchor):
+            d.text(xy, value, fill, ImageFont.truetype(f"{fonts}{weight}.otf", px(size)), anchor)
+
+        half, cx, cy = px(204), w // 2, h // 2      # 408 wide = 17 steps of the torn edge
+        left, right, bottom = cx - half, cx + half, cy + px(150)
+
+        # hard shadow first, then the paper, both ending in 16px teeth every 24px
+        for colour, dy in ((crust, px(3)), (paper, 0)):
+            d.rectangle((left, 0, right - 1, bottom + dy + px(4) - 1), colour)
+            for i in range(17):
+                x = left + px(24 * i)
+                d.rectangle((x + px(4), bottom + dy, x + px(20) - 1, bottom + dy + px(8) - 1), colour)
+        d.rectangle((left, 0, right - 1, px(8) - 1), mauve)
+
+        pad, line = px(24), cy - px(120)
+        text((left + pad, line - px(62)), "Locked", 30, "ExtraBold", ink, "ls")
+        text((left + pad, line - px(26)), time.strftime("%a %d %b"), 15, "Regular", faint, "ls")
+        text((right - pad, line - px(26)), time.strftime("at %H:%M"), 15, "Regular", faint, "rs")
+        for x in range(left, right, px(12)):
+            d.rectangle((x, line, min(x + px(7), right) - 1, line + px(2) - 1), base)
+
+        path = out / f"{o['name']}.png"
+        im.save(path, compress_level=1)
+        args += ["-i", f"{o['name']}:{path}"]
+    return args
+
+
+def too_slow(*_):
+    raise TimeoutError
+
+
+pictures = []
+signal.signal(signal.SIGALRM, too_slow)
+signal.alarm(3)
+try:
+    pictures = draw()
+except Exception as e:
+    print(f"lock-screen: plain lock, no picture ({e!r})", file=sys.stderr)
+signal.alarm(0)
+os.execvp("swaylock", ["swaylock", *pictures, *sys.argv[1:]])

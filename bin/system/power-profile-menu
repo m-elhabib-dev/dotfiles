@@ -4,7 +4,8 @@
 options="Performance\nBattery"
 
 # Show menu
-chosen=$(echo -e "$options" | wofi -dmenu -p "Power Mode" --width 300 --height 140)
+chosen=$(echo -e "$options" | wofi --dmenu --prompt "Power Mode" \
+    --cache-file /dev/null --width 360 --height 144)
 
 # Execute command (GPU switch may need a reboot; see power-profile output)
 case $chosen in

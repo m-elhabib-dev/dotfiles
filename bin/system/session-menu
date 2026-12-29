@@ -1,21 +1,32 @@
 #!/bin/bash
+# Power menu: a Wofi ticket with hazard tape on Power Off.
 
-# Define options
-options="Lock\nSuspend\nLogout\nReboot\nPower Off"
+# Wofi takes one style file and can't @import, so join the two here
+wofi_dir="${XDG_CONFIG_HOME:-$HOME/.config}/wofi"
+entry() { echo "img:$wofi_dir/icons/$1.svg:text:$2"; }
+style="${XDG_RUNTIME_DIR:-/tmp}/wofi-session.css"
+cat "$wofi_dir/style.css" "$wofi_dir/session.css" > "$style"
 
-# Show menu and get selection
-chosen=$(echo -e "$options" | wofi -dmenu -p "System Power" --width 300 --height 250)
+# no cache: it would move the most used entry to the top, and Power Off must stay last
+chosen=$({
+    entry lock "Lock"
+    entry suspend "Suspend"
+    entry logout "Logout"
+    entry reboot "Reboot"
+    entry poweroff "Power Off"
+} | wofi --dmenu --prompt "System Power" --style "$style" \
+    --cache-file /dev/null \
+    --define image_size=32 --width 360 --height 316)
 
-# Execute command based on choice
 case $chosen in
-    "Lock")
-        swaylock -c 1e1e2e ;;
-    "Suspend")
+    *"Lock")
+        ~/.local/bin/lock-screen ;;
+    *"Suspend")
         systemctl suspend ;;
-    "Logout")
+    *"Logout")
         swaymsg exit ;;
-    "Reboot")
+    *"Reboot")
         systemctl reboot ;;
-    "Power Off")
+    *"Power Off")
         systemctl poweroff ;;
 esac

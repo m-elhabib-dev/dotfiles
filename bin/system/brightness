@@ -1,6 +1,8 @@
 #!/bin/bash
 # Adjusts brightness on the internal laptop panel (via brightnessctl) and any
-# DDC/CI-capable external monitors (via ddcutil), then shows one swayosd OSD.
+# DDC/CI-capable external monitors (via ddcutil), then shows one swayosd OSD:
+# one block per step. swayosd/style.css colours blocks peach (brightness) and the
+# plain bar yellow (volume); swayosd has no other way to tell the two apart.
 set -uo pipefail
 
 STEP=5
@@ -25,8 +27,7 @@ fi
 if swaymsg -t get_outputs -r 2>/dev/null \
     | jq -e 'any(.[]; .active and (.name | startswith("DP-")) and .model == "HP 524sf")' >/dev/null; then
     PCT=$("$HOME/.local/bin/hub-dim" step $(( SIGN * STEP )))
-    FRACTION=$(awk "BEGIN{printf \"%.2f\", $PCT/100}")
-    swayosd-client --custom-progress "$FRACTION" --custom-icon display-brightness-symbolic --custom-progress-text "${PCT}%"
+    swayosd-client --custom-segmented-progress "$(( (PCT + STEP / 2) / STEP )):$(( 100 / STEP ))" --custom-icon display-brightness-symbolic --custom-progress-text "${PCT}%"
     exit 0
 fi
 
@@ -95,6 +96,5 @@ else
 fi
 
 if [ -n "${PCT:-}" ]; then
-    FRACTION=$(awk "BEGIN{printf \"%.2f\", $PCT/100}")
-    swayosd-client --custom-progress "$FRACTION" --custom-icon display-brightness-symbolic --custom-progress-text "${PCT}%"
+    swayosd-client --custom-segmented-progress "$(( (PCT + STEP / 2) / STEP )):$(( 100 / STEP ))" --custom-icon display-brightness-symbolic --custom-progress-text "${PCT}%"
 fi

@@ -1,45 +1,102 @@
+/* Wofi, Catppuccin Mocha: one long ticket printed out of Waybar, same idea as
+   swaync/style.css. The search line is the ticket header.
+   Other menus reuse it: bin/system/session-menu adds session.css. */
+@define-color paper #313244;
+@define-color ink #cdd6f4;
+@define-color ink_faint #7f849c;
+@define-color mauve #cba6f7;
+@define-color red #f38ba8;
+@define-color base #1e1e2e;
+@define-color crust #11111b;
+
 * {
-    font-family: "SF Pro Display", sans-serif;
-    font-size: 14px;
+    font-family: "JetBrains Mono", "Font Awesome 6 Free", monospace;
+    font-size: 17px;
+    border-radius: 0;
+    box-shadow: none;
+    outline: none;
 }
 
+/* Torn edge: 24px steps, 16px teeth. The window draws the crust shadow, the
+   outer box the paper 3px above it. Gradients, because Wofi loads this file as
+   text and then neither relative nor data: URLs work. */
 window {
-    margin: 0px;
-    border: 2px solid #cba6f7; /* Mauve border */
-    background-color: #1e1e2e; /* Base background */
-    border-radius: 10px;
+    background-color: transparent;
+    background-image:
+        linear-gradient(to right, transparent 4px, @crust 4px, @crust 20px, transparent 20px),
+        linear-gradient(to bottom, @crust 7px, transparent 7px);
+    background-repeat: repeat-x;
+    background-position: left bottom;
+    background-size: 24px 11px, 100% 11px;
 }
-
 #outer-box {
-    margin: 5px;
-    padding: 10px;
-    background-color: #1e1e2e;
+    margin-bottom: 3px;
+    border-bottom: 8px solid transparent;
+    background-color: transparent;
+    background-image:
+        linear-gradient(to right, transparent 4px, @paper 4px, @paper 20px, transparent 20px),
+        linear-gradient(to bottom, @paper 4px, transparent 4px),
+        linear-gradient(@paper, @paper);
+    background-repeat: repeat-x, repeat-x, repeat;
+    background-position: left bottom, left bottom, left top;
+    background-size: 24px 8px, 100% 8px, auto;
+    background-origin: border-box, border-box, padding-box;
+    background-clip: border-box, border-box, padding-box;
 }
 
+/* header, with the tear-off line under it */
 #input {
-    margin: 5px;
-    padding: 10px;
+    padding: 16px 20px;
+    min-height: 24px;
     border: none;
-    color: #cdd6f4; /* Text color */
-    background-color: #313244; /* Surface0 background */
-    border-radius: 5px;
+    border-bottom: 2px dashed @base;
+    background: transparent;
+    color: @ink;
+    caret-color: @mauve;
+    font-size: 22px;
+    font-weight: 800;
+}
+#input image {
+    color: @ink_faint;
+    margin-right: 8px;
+}
+#input selection {
+    background-color: @mauve;
+    color: @crust;
 }
 
+#scroll,
 #inner-box {
-    margin: 5px;
-    background-color: #1e1e2e;
+    background: transparent;
+    border: none;
+}
+#scroll {
+    margin: 8px 0 4px 0;
 }
 
+#entry {
+    padding: 5px 20px;
+    background: transparent;
+    border: none;
+}
 #entry:selected {
-    background-color: #cba6f7; /* Mauve highlight */
-    border-radius: 5px;
+    background-color: @mauve;
 }
-
 #text {
-    margin: 5px;
-    color: #cdd6f4;
+    color: @ink;
+    margin: 0 0 0 4px;
+}
+#img {
+    margin-right: 8px;
+}
+#text:selected,
+#entry:selected #text {
+    color: @crust;
+    font-weight: 800;
 }
 
-#text:selected {
-    color: #1e1e2e; /* Dark text on light background */
+/* the arrow of apps with extra actions sits in the margin, so names line up */
+#entry expander arrow {
+    margin-left: -14px;
+    color: @ink_faint;
 }

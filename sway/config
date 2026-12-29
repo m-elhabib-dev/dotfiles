@@ -219,7 +219,7 @@ bindsym $mod+Shift+n exec swaync-client -d -sw
 bindsym $mod+w exec ~/.local/bin/wallpaper-pick
 
 # Clipboard History
-bindsym $mod+Control+c exec clipman pick -t wofi
+bindsym $mod+Control+c exec clipman pick -t wofi --tool-args="--prompt Clipboard"
 
 bindsym $mod+space exec ~/.local/bin/keyboard-layout-next
 

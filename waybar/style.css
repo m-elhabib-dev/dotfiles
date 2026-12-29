@@ -254,11 +254,23 @@ window#waybar.eDP-1 box.modules-left {
    Tooltips
    ========================= */
 
+/* a small ticket like the SwayNC ones: paper, torn edge, no outline */
 tooltip {
-    background-color: @mantle;
+    background-color: transparent;
+    background-image:
+        linear-gradient(to right, transparent 4px, @surface0 4px, @surface0 20px, transparent 20px),
+        linear-gradient(to bottom, @surface0 4px, transparent 4px),
+        linear-gradient(@surface0, @surface0);
+    background-repeat: repeat-x, repeat-x, repeat;
+    background-position: left bottom, left bottom, left top;
+    background-size: 24px 8px, 100% 8px, auto;
+    background-origin: border-box, border-box, padding-box;
+    background-clip: border-box, border-box, padding-box;
     color: @text;
-    border: 1px solid @mauve;
-    border-radius: 5px;
+    border: none;
+    border-bottom: 8px solid transparent;
+    border-radius: 0;
+    box-shadow: none;
 }
 
 
