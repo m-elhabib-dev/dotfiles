@@ -211,10 +211,15 @@ themes() {
     if has flatpak; then
         flatpak override --user --filesystem='~/.themes' --env=GTK_THEME=Catppuccin-Mauve-Dark || rc=1
     fi
-    # MacTahoe icon/cursor themes, installed under the names sway/config sets
+    # MacTahoe, for the cursor theme sway/config sets
     if [[ ! -d $HOME/.local/share/icons/Tahoe-Neo ]]; then
         git clone --depth=1 https://github.com/vinceliuice/MacTahoe-icon-theme "$tmp/icon" &&
             (cd "$tmp/icon" && bash ./install.sh -n Tahoe-Neo -d "$HOME/.local/share/icons" </dev/null) || rc=1
+    fi
+    # purple folders to go with the mauve theme
+    if [[ ! -d $HOME/.local/share/icons/Tela-circle-purple-dark ]]; then
+        git clone --depth=1 https://github.com/vinceliuice/Tela-circle-icon-theme "$tmp/tela" &&
+            (cd "$tmp/tela" && bash ./install.sh -d "$HOME/.local/share/icons" purple </dev/null) || rc=1
     fi
     rm -rf "$tmp"
     gsettings set org.gnome.desktop.interface color-scheme prefer-dark 2>/dev/null

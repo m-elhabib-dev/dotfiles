@@ -66,7 +66,7 @@ Then log out and pick **Sway** on the login screen (or run `sway-launch` from a 
 - enables RPM Fusion and the swayosd/yazi COPRs, installs every package the configs and scripts use
 - installs Rust (rust-analyzer, rustfmt, stylua) and builds eww
 - oh-my-zsh + zsh-autosuggestions/zsh-syntax-highlighting, zsh as login shell, `/etc/doas.conf` (`sudo` is aliased to `doas`)
-- tmux plugins, the Catppuccin GTK theme (mauve, dark), the MacTahoe icon/cursor themes (as `Tahoe-Neo`), JetBrainsMono Nerd Font, the default wallpaper (`wallpapers/hp.jpg` → `~/sources/wallpapers`)
+- tmux plugins, the Catppuccin GTK theme (mauve, dark), Tela-circle purple icons, the MacTahoe cursors (as `Tahoe-Neo`), JetBrainsMono Nerd Font, the default wallpaper (`wallpapers/hp.jpg` → `~/sources/wallpapers`)
 - louder charger sounds, and the Claude Code notification hook (merged into `~/.claude/settings.json`)
 - Neovim plugins (pinned by `nvim/lazy-lock.json`)
 
