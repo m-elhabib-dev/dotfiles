@@ -279,9 +279,9 @@ exec gammastep -l 19.61:37.21 -t 6500:3500 -g 1.0 -m wayland &
 # Start clipman to watch the clipboard
 exec wl-paste -t text --watch clipman store --max-items 500
 
-# Export variables for xdg-desktop-portal
-exec dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=sway
-exec systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
+# Mark the desktop session as running and export its variables.
+# xdg-desktop-portal (file pickers, dark theme) needs this since Fedora 44.
+exec /usr/libexec/sway-systemd/session.sh
 
 exec blueman-applet
 
