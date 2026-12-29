@@ -1,0 +1,72 @@
+#!/bin/bash
+# iphone-mirror: mirror the iPhone over the USB cable (Personal Hotspot link) with UxPlay.
+# Does the laptop side automatically; tells you what to tap on the phone.
+# Usage: iphone-mirror [uxplay options]   e.g. iphone-mirror -r   (phone sideways)
+CON="iPhone USB"
+WAIT=90
+
+say() { printf '\e[1;36m>>\e[0m %s\n' "$*"; }
+die() { printf '\e[1;31m!!\e[0m %s\n' "$*" >&2; exit 1; }
+
+# iPhone network interfaces (USB vendor 05ac), printed one per line
+iphone_ifaces() {
+    for d in /sys/class/net/*; do
+        [ "$(cat "$d/device/../idVendor" 2>/dev/null)" = 05ac ] && basename "$d"
+    done
+}
+
+# 0. Only one UxPlay at a time (a second one fails with NameConflict)
+if pgrep -x uxplay >/dev/null; then
+    say "Stopping the UxPlay that is already running..."
+    pkill -x uxplay; sleep 1
+fi
+
+# 1. Phone plugged in
+if [ -z "$(idevice_id -l 2>/dev/null)" ]; then
+    say "Plug in the iPhone with the cable and unlock it..."
+    for ((i = 0; i < WAIT; i++)); do [ -n "$(idevice_id -l 2>/dev/null)" ] && break; sleep 1; done
+    [ -n "$(idevice_id -l 2>/dev/null)" ] || die "No iPhone found."
+fi
+
+# 2. Trusted
+if ! idevicepair validate >/dev/null 2>&1; then
+    idevicepair pair >/dev/null 2>&1
+    say "On the iPhone: tap 'Trust' and enter your passcode..."
+    for ((i = 0; i < WAIT; i++)); do idevicepair validate >/dev/null 2>&1 && break; idevicepair pair >/dev/null 2>&1; sleep 1; done
+    idevicepair validate >/dev/null 2>&1 || die "iPhone did not trust this computer. If you tapped 'Don't Trust': Settings > General > Transfer or Reset > Reset > Reset Location & Privacy, then replug."
+fi
+say "iPhone trusted."
+
+# 3. Cable network link up (needs Personal Hotspot)
+find_link() {
+    for i in $(iphone_ifaces); do
+        [ "$(cat /sys/class/net/$i/carrier 2>/dev/null)" = 1 ] && { echo "$i"; return; }
+    done
+}
+IF=$(find_link)
+if [ -z "$IF" ]; then
+    say "On the iPhone: Settings > Personal Hotspot > turn 'Allow Others to Join' OFF then ON..."
+    for ((i = 0; i < WAIT; i++)); do IF=$(find_link); [ -n "$IF" ] && break; sleep 1; done
+    [ -n "$IF" ] || die "Cable link did not come up. Try replugging the cable with the hotspot on."
+fi
+
+# 4. NetworkManager profile: link only, never the laptop's internet route
+if ! nmcli -t -f NAME con show | grep -qx "$CON"; then
+    nmcli con add type ethernet con-name "$CON" ifname "$IF" \
+        ipv4.method auto ipv4.never-default yes ipv4.ignore-auto-dns yes \
+        ipv6.method auto ipv6.never-default yes ipv6.ignore-auto-dns yes >/dev/null || die "Could not create '$CON'."
+else
+    [ "$(nmcli -g connection.interface-name con show "$CON")" = "$IF" ] || nmcli con modify "$CON" connection.interface-name "$IF" \
+        ipv4.never-default yes ipv6.never-default yes ipv4.ignore-auto-dns yes ipv6.ignore-auto-dns yes
+fi
+# Re-activating a working link drops it for a moment and confuses the phone, so only bring it up if needed
+if [ "$(nmcli -g GENERAL.CONNECTION device show "$IF" 2>/dev/null)" != "$CON" ]; then
+    nmcli con up "$CON" ifname "$IF" >/dev/null 2>&1 || die "Could not bring up '$CON' on $IF."
+fi
+for ((i = 0; i < 15; i++)); do ip -4 addr show "$IF" | grep -q 'inet ' && break; sleep 1; done
+ip -4 addr show "$IF" | grep -q 'inet ' || die "No address on $IF."
+say "Cable link up on $IF ($(ip -4 -br addr show "$IF" | awk '{print $3}'))."
+
+# 5. Mirror
+say "On the iPhone: turn Wi-Fi OFF, then Control Center > Screen Mirroring > Fedora."
+exec "$HOME/.local/bin/uxplay" "$@"
