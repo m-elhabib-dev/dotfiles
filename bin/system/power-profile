@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # power-profile: switch between battery and performance modes.
-# Usage: power-profile {battery|performance|toggle|status}
+# Usage: power-profile {battery|performance|toggle|charge|hold|turbo|status}
+#   charge  charge fully in battery mode, no reboot; goes back to hold when unplugged or shut down
+#   hold    stop charging now (Custom 50-55%, the powerbank rule)
+#   turbo   turbo [on|off], no argument flips it; lasts until the next mode switch or reboot
 
 set -u
 
@@ -9,8 +12,14 @@ SERVICES=(docker.socket docker containerd mariadb postgresql cups.socket cups.pa
 # GPU mode used in performance mode (integrated | hybrid | nvidia); override with POWERMODE_GPU=nvidia
 PERF_GPU=${POWERMODE_GPU:-hybrid}
 BAT=/sys/class/power_supply/BAT0
+AC=/sys/class/power_supply/AC/online
 # battery charge mode used in performance mode (Fast | Standard | Adaptive | Trickle); override with POWERMODE_CHARGE=Standard
 PERF_CHARGE=${POWERMODE_CHARGE:-Fast}
+# root unit that ends "charge" by itself
+CHARGE_UNIT=power-profile-charge
+# Dell has no inhibit-charge; Custom 50-55% (firmware minimum) keeps it from charging off the powerbank
+# end before start so the required 5% gap holds
+HOLD_CMD="echo 55 > $BAT/charge_control_end_threshold; echo 50 > $BAT/charge_control_start_threshold; echo Custom > $BAT/charge_types"
 REBOOT_NEEDED=0
 WIFI=$(iw dev 2>/dev/null | awk '/Interface/ {print $2; exit}')
 PANEL=eDP-1
@@ -56,6 +65,49 @@ keep_input_awake() {
     done
 }
 
+end_charge() {
+    systemctl is-active -q "$CHARGE_UNIT" && sudo systemctl stop "$CHARGE_UNIT"
+    return 0
+}
+
+hold() {
+    end_charge
+    if ! sudo bash -c "$HOLD_CMD"; then
+        echo "    battery hold FAILED: it may charge off the powerbank" >&2
+        return 1
+    fi
+    echo "    battery charging: held (Custom 50-55%, runs on external power)"
+}
+
+charge() {
+    if [ "$(cat "$AC")" != 1 ]; then
+        echo "Plug in the charger first." >&2
+        return 1
+    fi
+    if ! grep -qF '[Custom]' "$BAT/charge_types"; then
+        echo "    battery charging: already on"
+        return 0
+    fi
+    # ExecStopPost runs on unplug, on "hold" and on shutdown, so the hold always comes back
+    sudo systemd-run --quiet --collect --unit="$CHARGE_UNIT" \
+        -p "ExecStartPre=/bin/bash -c 'echo $PERF_CHARGE > $BAT/charge_types'" \
+        -p "ExecStopPost=/bin/bash -c '$HOLD_CMD'" \
+        /bin/bash -c "while grep -q 1 $AC; do sleep 2; done" || return 1
+    echo "    battery charging: on ($PERF_CHARGE) until you unplug, then held at 50-55% again"
+}
+
+turbo() {
+    local want=${1:-} off
+    [ -z "$want" ] && want=$([ "$(cat "$TURBO")" = 1 ] && echo on || echo off)
+    case "$want" in
+        on)  off=0 ;;
+        off) off=1 ;;
+        *)   echo "Usage: ${0##*/} turbo [on|off]" >&2; return 1 ;;
+    esac
+    echo "$off" | sudo tee "$TURBO" >/dev/null || { echo "    turbo $want FAILED" >&2; return 1; }
+    echo "    turbo: $want"
+}
+
 battery() {
     echo "==> Switching to BATTERY mode"
     sudo tuned-adm profile powersave
@@ -67,12 +119,7 @@ battery() {
     echo powersupersave | sudo tee /sys/module/pcie_aspm/parameters/policy >/dev/null
     [ -n "$WIFI" ] && sudo iw dev "$WIFI" set power_save on
     swaymsg output $PANEL mode 1920x1080@48Hz >/dev/null 2>&1 || true
-    # Dell has no inhibit-charge; Custom 50-55% (firmware minimum) keeps it from charging off the powerbank
-    # end before start so the required 5% gap holds
-    echo 55 | sudo tee "$BAT/charge_control_end_threshold" >/dev/null
-    echo 50 | sudo tee "$BAT/charge_control_start_threshold" >/dev/null
-    echo Custom | sudo tee "$BAT/charge_types" >/dev/null
-    echo "    battery charging: held (Custom 50-55%, runs on external power)"
+    hold
     set_gpu integrated
 }
 
@@ -85,6 +132,7 @@ performance() {
     echo default | sudo tee /sys/module/pcie_aspm/parameters/policy >/dev/null
     [ -n "$WIFI" ] && sudo iw dev "$WIFI" set power_save off
     swaymsg output $PANEL mode 1920x1080@60Hz >/dev/null 2>&1 || true
+    end_charge   # its cleanup sets hold, so it must finish before the next line
     echo "$PERF_CHARGE" | sudo tee "$BAT/charge_types" >/dev/null
     echo "    battery charging: normal ($PERF_CHARGE)"
     set_gpu "$PERF_GPU"
@@ -96,7 +144,8 @@ reboot_notice() {
 }
 
 is_battery_mode() {
-    [ "$(cat "$TURBO")" = 1 ]
+    # not the turbo state: "turbo on" is allowed in battery mode
+    grep -qx powersave /etc/tuned/active_profile
 }
 
 case "${1:-status}" in
@@ -105,8 +154,11 @@ case "${1:-status}" in
     toggle|t)
         if is_battery_mode; then performance; else battery; fi
         sleep 2; status; reboot_notice ;;
+    charge|c)                   charge && sleep 2 && status ;;
+    hold|h)                     hold && sleep 2 && status ;;
+    turbo)                      turbo "${2:-}" && status ;;
     status|s)                   status ;;
     *)
-        echo "Usage: ${0##*/} {battery|performance|toggle|status}" >&2
+        echo "Usage: ${0##*/} {battery|performance|toggle|charge|hold|turbo|status}" >&2
         exit 1 ;;
 esac

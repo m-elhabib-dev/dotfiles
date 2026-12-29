@@ -1,11 +1,11 @@
 #!/bin/bash
 
 # Define options
-options="Performance\nBattery"
+options="Performance\nBattery\nCharge now\nStop charging\nTurbo on/off"
 
 # Show menu
 chosen=$(echo -e "$options" | wofi --dmenu --prompt "Power Mode" \
-    --cache-file /dev/null --width 360 --height 144)
+    --cache-file /dev/null --width 360 --height 246)
 
 # Execute command (GPU switch may need a reboot; see power-profile output)
 case $chosen in
@@ -13,4 +13,10 @@ case $chosen in
         kitty --hold ~/.local/bin/power-profile performance ;;
     "Battery")
         kitty --hold ~/.local/bin/power-profile battery ;;
+    "Charge now")
+        kitty --hold ~/.local/bin/power-profile charge ;;
+    "Stop charging")
+        kitty --hold ~/.local/bin/power-profile hold ;;
+    "Turbo on/off")
+        kitty --hold ~/.local/bin/power-profile turbo ;;
 esac
