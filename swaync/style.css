@@ -145,6 +145,7 @@
 /* ---- panel: the rest of the roll ---- */
 .control-center {
   border: none;
+  border-left: 2px solid var(--mauve); /* continues Waybar's bottom line */
   border-radius: 0;
 }
 .widget {
