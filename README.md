@@ -47,7 +47,7 @@ Custom scripts live in `bin/<group>/` and are symlinked (flat) into `~/.local/bi
 | `capture/` | `screenshot`, `screen-record`, `webcam` (bubble overlay), `vertical-camera` |
 | `system/` | `power-profile`, `power-profile-menu`, `session-menu`, `lock-screen`, `brightness`, `charger-notify`, `dev-cleanup` |
 | `sway/` | `sway-launch` (login session), `workspace-toggle`, `keyboard-layout-next` |
-| `media/` | `video-browser`, `yt-download` |
+| `media/` | `video-browser`, `yt-download`, `upload-watch` (browser upload progress: Waybar button and panel) |
 
 To add a script, drop it into the matching `bin/<group>/` and run `./install.sh --links`.
 

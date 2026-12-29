@@ -1,0 +1,628 @@
+#!/usr/bin/env python3
+"""upload-watch: see how far a video upload in the browser is.
+
+  upload-watch bar     waybar module (JSON lines); one of them also does the watching
+  upload-watch panel   open or close the floating panel
+
+Instagram and others don't show progress, so it is estimated from two things: how far
+the browser has read the video (/proc/<pid>/fdinfo) and how much has left the network
+card since then. Instagram reads the file in 10 MB pieces, and every new piece puts the
+estimate right again. Nothing touches the browser, the site or the account.
+"""
+import fcntl
+import json
+import os
+import select
+import signal
+import subprocess
+import sys
+import time
+from collections import deque
+from html import escape
+
+HOME = os.path.expanduser("~")
+RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "upload-watch")
+STATE = f"{RUN}/state.json"
+HISTORY = f"{HOME}/.local/state/upload-watch/history.json"
+ICONS = f"{HOME}/.config/swaync/icons"
+
+BROWSERS = {"firefox", "firefox-bin", "chrome", "chromium", "chromium-browse", "brave", "vivaldi-bin"}
+VIDEO = (".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi")
+SKIP = (f"{HOME}/.mozilla/", f"{HOME}/.cache/", f"{HOME}/.config/")
+MIN_SIZE = 1_000_000
+PIECE = 10_000_000      # Instagram's upload piece
+PAYLOAD = 0.955         # share of the network traffic that is the file itself
+START = 100_000 / 8     # bytes/s that count as "it is sending"
+KEEP = 4                # finished uploads to remember
+
+
+# ---------------------------------------------------------------- reading the system
+
+class Net:
+    """Bytes sent through the interface that carries the internet connection."""
+
+    def __init__(self):
+        self.dev, self.last = None, 0
+
+    @staticmethod
+    def default():
+        best = None
+        try:
+            with open("/proc/net/route") as f:
+                for line in f.readlines()[1:]:
+                    c = line.split()
+                    if c[1] == "00000000" and c[7] == "00000000" and (best is None or int(c[6]) < best[0]):
+                        best = (int(c[6]), c[0])
+        except (OSError, IndexError, ValueError):
+            pass
+        return best and best[1]
+
+    def sent(self):
+        """Bytes since the last call; 0 when the connection has just changed."""
+        dev = self.default()
+        try:
+            with open(f"/sys/class/net/{dev}/statistics/tx_bytes") as f:
+                now = int(f.read())
+        except (OSError, ValueError):
+            self.dev = None
+            return 0
+        delta = now - self.last if dev == self.dev else 0
+        self.dev, self.last = dev, now
+        return max(0, delta)
+
+
+class Files:
+    """Videos that a browser has open for reading: {(pid, fd, path): position}."""
+
+    def __init__(self):
+        self.pids, self.checked = [], 0
+
+    def browsers(self):
+        if time.monotonic() - self.checked > 5:
+            self.checked, self.pids = time.monotonic(), []
+            for pid in filter(str.isdigit, os.listdir("/proc")):
+                try:
+                    with open(f"/proc/{pid}/comm") as f:
+                        if f.read().strip() in BROWSERS:
+                            self.pids.append(int(pid))
+                except OSError:
+                    pass
+        return self.pids
+
+    def open(self):
+        found = {}
+        for pid in self.browsers():
+            try:
+                fds = os.listdir(f"/proc/{pid}/fd")
+            except OSError:
+                continue
+            for fd in fds:
+                try:
+                    path = os.readlink(f"/proc/{pid}/fd/{fd}")
+                    if not path.lower().endswith(VIDEO) or path.startswith(SKIP):
+                        continue
+                    with open(f"/proc/{pid}/fdinfo/{fd}") as f:
+                        info = dict(line.split(":", 1) for line in f if ":" in line)
+                    if int(info["flags"], 8) & os.O_ACCMODE == os.O_RDONLY and os.path.getsize(path) >= MIN_SIZE:
+                        found[(pid, fd, path)] = int(info["pos"])
+                except (OSError, KeyError, ValueError):
+                    pass
+        return found
+
+
+# ---------------------------------------------------------------- working out the progress
+
+def piece_start(pos):
+    return (pos - 1) // PIECE * PIECE
+
+
+class Tracker:
+    """One upload at a time. tick() gets the time, the open videos and the bytes sent."""
+
+    def __init__(self, notify, saved=None):
+        self.notify = notify
+        self.s = (saved or {}).get("session")
+        self.tx = (saved or {}).get("tx", 0)
+        self.history = (saved or {}).get("history", [])
+        self.before = None              # open videos at the last tick
+        self.log = deque()              # (time, tx)
+
+    def rate(self, now, secs):
+        """Average bytes/s over the last secs; None when not watching for that long."""
+        if not self.log or now - self.log[0][0] < secs - 0.5:
+            return None
+        then = min(self.log, key=lambda e: abs(now - secs - e[0]))
+        return (self.tx - then[1]) / max(0.1, now - then[0])
+
+    def tick(self, now, files, sent, alive=lambda pid: True):
+        self.tx += sent
+        self.log.append((now, self.tx))
+        while now - self.log[0][0] > 32:
+            self.log.popleft()
+        first, before = self.before is None, self.before or {}
+        self.before = files
+        moved = [(k, p) for k, p in files.items() if p > 0 and before.get(k) != p]
+
+        s = self.s
+        if s is None or s["status"] in ("done", "stopped"):
+            self.look_for_new(now, files, before, moved, first)
+        else:
+            for (_, _, path), pos in sorted(moved, key=lambda m: m[1]):
+                if path == s["path"]:
+                    self.read_to(pos)
+            # another video starts moving while this one has never been sent
+            others = [m for m in moved if m[0][2] != s["path"]]
+            if s["status"] == "ready" and others:
+                self.look_for_new(now, files, before, others, False)
+        if self.s and self.s["status"] in ("ready", "sending", "stuck"):
+            self.update(now, files, alive)
+
+    def look_for_new(self, now, files, before, moved, first):
+        old = self.s
+        if moved:
+            (pid, _, path), pos = max(moved, key=lambda m: m[1])
+        else:
+            fresh = [k for k in files if k not in before and not (old and old["path"] == k[2])]
+            if not fresh:
+                return
+            (pid, _, path), pos = fresh[0], 0
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            return
+        # p0: known to be sent, p1: read by the browser, tx0: network counter at p0
+        self.s = dict(path=path, name=os.path.basename(path), size=size, pid=pid, status="ready",
+                      p0=0, p1=pos, tx0=self.tx, sent=0, pieces=pos > 0 and pos % PIECE == 0,
+                      late=False, began=None, tx_began=None, back=None, quiet=None, gone=None, closed=None,
+                      rate=0, left=None, speeds=[], sampled=0, ended=None, warned=False)
+        if first and pos:       # joined in the middle of an upload
+            self.s["late"] = True
+            if pos < size:
+                self.s["p0"] = piece_start(pos) if self.s["pieces"] else pos
+
+    def read_to(self, pos):
+        """The browser has read the file up to pos."""
+        s = self.s
+        if pos == s["p1"]:
+            return
+        if s["status"] == "ready" and not s["late"]:    # preview, or the very first piece
+            s.update(p0=0, p1=pos, pieces=pos % PIECE == 0)
+            return
+        if pos > s["p1"]:
+            if pos % PIECE == 0:
+                s["pieces"] = True
+            if s["pieces"]:
+                if pos - s["p1"] > 3 * PIECE:
+                    return                              # the page looked at the end of the file
+                s["p0"] = max(s["p1"], piece_start(pos))
+            else:
+                s["p0"] = s["p1"]
+            s.update(p1=pos, tx0=self.tx, back=None)
+        elif pos > s["p1"] / 2:
+            pass                                        # a site that sends several pieces at once
+        elif s["back"] is not None and pos > s["back"]:  # reading again from the start: a retry
+            s.update(p0=s["back"], p1=pos, tx0=self.tx, sent=s["back"], back=None,
+                     pieces=pos % PIECE == 0)
+        else:
+            s["back"] = pos
+
+    def estimate(self, files):
+        s = self.s
+        at_piece = any(k[2] == s["path"] and p == s["p1"] for k, p in files.items())
+        limit = s["p1"] if at_piece else min(s["p1"] + PIECE, s["size"])
+        est = min(limit, s["p0"] + (self.tx - s["tx0"]) * PAYLOAD)
+        if not s["late"]:       # never more than what has really left the computer
+            est = min(est, self.tx - s["tx_began"])
+        s["sent"] = int(min(s["size"] * 0.995, max(s["sent"], est)))
+
+    def update(self, now, files, alive):
+        s = self.s
+        held = any(k[2] == s["path"] for k in files)
+        s["gone"] = None if held else s["gone"] or now
+
+        if s["status"] == "ready":
+            fast = self.rate(now, 3)
+            if fast is not None and fast >= START and s["p1"] > 0:
+                s.update(status="sending", began=now - 3, tx_began=s["tx0"])
+            else:
+                if fast is not None and not s["late"]:
+                    s["tx0"] = self.tx
+                if not alive(s["pid"]) or (s["gone"] and now - s["gone"] > 15):
+                    self.s = None
+                return
+
+        self.estimate(files)
+        s["rate"] = self.rate(now, 5) or 0
+        steady = self.rate(now, 20) or s["rate"]
+        s["left"] = (s["size"] - s["sent"]) / (steady * PAYLOAD) if steady > START / 4 else None
+        if now - s["sampled"] >= 2:
+            s["sampled"] = now
+            s["speeds"] = (s["speeds"] + [round(self.rate(now, 2) or 0)])[-60:]
+
+        average = (self.tx - (s["tx_began"] or 0)) / max(1, now - s["began"])
+        if s["rate"] < max(40_000 / 8, 0.1 * average):
+            s["quiet"] = s["quiet"] or now
+        else:
+            s["quiet"] = None
+        quiet = now - s["quiet"] if s["quiet"] else 0
+        # on a line that other devices keep busy it never gets quiet, but the browser lets go of the file
+        reading = any(k[2] == s["path"] and p == s["p1"] for k, p in files.items())
+        s["closed"] = None if reading else s["closed"] or now
+        part = s["sent"] / s["size"]
+
+        if (quiet >= 6 and part >= 0.97) or (quiet >= 20 and part >= 0.9):
+            self.finish("done", s["quiet"] - 4)
+        elif part >= 0.99 and s["closed"] and now - s["closed"] >= 12:
+            self.finish("done", s["closed"])
+        elif not alive(s["pid"]) or (quiet >= 20 and s["gone"] and now - s["gone"] >= 20):
+            self.finish("stopped", now)
+        elif quiet >= 30:
+            s["status"] = "stuck"
+            if not s["warned"]:
+                s["warned"] = True
+                self.notify("upload-stuck", "Upload is stuck",
+                            f"{s['name']}\nNo data going out, at about {percent(s)}%")
+        elif s["status"] == "stuck" and not quiet:
+            s.update(status="sending", warned=False)
+
+    def finish(self, status, ended):
+        s = self.s
+        s.update(status=status, ended=ended, left=None, rate=0)
+        secs = max(1, ended - s["began"])
+        if status == "done":
+            s["sent"] = s["size"]
+            took = "" if s["late"] else f" in {span(secs)}"
+            self.history = ([dict(name=s["name"], size=s["size"], at=ended, late=s["late"],
+                                  secs=round(secs))] + self.history)[:KEEP]
+            self.notify("upload-done", "Video sent",
+                        f"{s['name']}\n{mb(s['size'])} MB{took}. Keep the tab open until the site says it is shared.")
+        else:
+            self.notify("upload-stuck", "Upload stopped",
+                        f"{s['name']}\nThe browser closed it at about {percent(s)}%")
+
+    def state(self, now):
+        return dict(ts=now, tx=self.tx, session=self.s, history=self.history)
+
+
+# ---------------------------------------------------------------- words and numbers
+
+def percent(s):
+    return 100 if s["status"] == "done" else min(99, int(100 * s["sent"] / s["size"]))
+
+
+def mb(n):
+    return f"{n / 1e6:.0f}"
+
+
+def mbps(rate):
+    return f"{rate * 8 / 1e6:.1f} Mbps" if rate * 8 >= 1e6 else f"{rate * 8 / 1e3:.0f} kbps"
+
+
+def span(secs):
+    secs = int(secs)
+    if secs < 60:
+        return f"{secs} s"
+    if secs < 3600:
+        return f"{secs // 60} min" + (f" {secs % 60} s" if secs < 600 and secs % 60 else "")
+    return f"{secs // 3600} h {secs % 3600 // 60} min"
+
+
+def time_left(s):
+    if s["left"] is None:
+        return "working out time left"
+    left = s["left"]
+    return "a few seconds left" if left < 10 else f"{span(round(left / 5) * 5 if left < 120 else round(left / 60) * 60)} left"
+
+
+def load(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save(path, data):
+    with open(path + ".new", "w") as f:
+        json.dump(data, f)
+    os.replace(path + ".new", path)
+
+
+# ---------------------------------------------------------------- waybar module
+
+def popup(icon, title, body):
+    subprocess.Popen(["notify-send", "-a", "Upload", "-i", f"{ICONS}/{icon}.svg",
+                      "-u", "normal", "-h", "string:x-canonical-private-synchronous:upload",
+                      title, escape(body, quote=False)],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def bar_line(state, now):
+    s = state.get("session")
+    if s and s["status"] in ("done", "stopped") and now - s["ended"] > 120:
+        s = None
+    if s and s["status"] not in ("done", "stopped") and now - state["ts"] > 15:
+        s = None
+    if not s:
+        return dict(text="\uf0ee", **{"class": "idle"}, tooltip="No upload running")
+    kind = s["status"]
+    word = {"ready": "", "done": " sent", "stopped": " stopped"}.get(kind, f" {percent(s)}%")
+    tip = {"ready": "Nothing sent yet", "done": "Sent", "stopped": f"Stopped at about {percent(s)}%",
+           "stuck": "Stuck, no data going out"}.get(kind) or f"{mbps(s['rate'])}, {time_left(s)}"
+    return dict(text="\uf0ee" + word, **{"class": kind}, tooltip=escape(f"{s['name']}\n{tip}"))
+
+
+def bar():
+    os.makedirs(RUN, exist_ok=True)
+    os.makedirs(os.path.dirname(HISTORY), exist_ok=True)
+    signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+    # waybar runs this once per monitor: the one that gets the lock does the watching
+    lock = open(f"{RUN}/bar.lock", "w")
+    closed = select.poll()
+    closed.register(sys.stdout, 0)
+    tracker, shown = None, None
+    while True:
+        now = time.time()
+        if tracker is None:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                saved = load(STATE)
+                s = saved.get("session")
+                if s and s["status"] not in ("done", "stopped") and now - saved["ts"] > 30:
+                    saved["session"] = None
+                saved["history"] = load(HISTORY) or []
+                tracker, net, files = Tracker(popup, saved), Net(), Files()
+            except BlockingIOError:
+                pass
+        if tracker:
+            old, had = tracker.history, tracker.s
+            tracker.tick(now, files.open(), net.sent(), lambda pid: os.path.exists(f"/proc/{pid}"))
+            state = tracker.state(now)
+            if tracker.s or had or shown is None:
+                save(STATE, state)
+            if tracker.history is not old:
+                save(HISTORY, tracker.history)
+        else:
+            state = load(STATE)
+        line = json.dumps(bar_line(state, now))
+        if line != shown:
+            print(line, flush=True)
+            shown = line
+        if closed.poll(1000):       # waybar is gone
+            return
+
+
+# ---------------------------------------------------------------- floating panel
+
+CSS = """
+window { background: transparent; }
+* { font-family: "JetBrains Mono", "Font Awesome 6 Free", monospace; border-radius: 0; }
+.sheet { margin: 0 12px 6px 12px; filter: drop-shadow(0 3px 0 #11111b); }
+.ticket { padding: 14px 16px 14px 16px; background: #313244; color: #cdd6f4; }
+label { font-size: 13px; color: #a6adc8; }
+.name { font-size: 14px; font-weight: 800; color: #cdd6f4; }
+.big { font-size: 46px; font-weight: 800; color: #cba6f7; }
+.big.words { font-size: 24px; }
+.key { font-size: 14px; font-weight: 800; color: #cdd6f4; }
+.done { color: #a6e3a1; }
+.stuck, .stopped { color: #f38ba8; }
+.ready, .idle { color: #cdd6f4; }
+.faint { font-size: 12px; color: #9399b2; }
+.stub { border-top: 2px dashed #1e1e2e; margin: 14px -16px 0 -16px; padding: 12px 16px 0 16px; }
+"""
+
+COLOUR = {"sending": (0.796, 0.651, 0.969), "done": (0.651, 0.890, 0.631),
+          "stuck": (0.953, 0.545, 0.659), "stopped": (0.953, 0.545, 0.659)}
+
+
+def panel():
+    os.makedirs(RUN, exist_ok=True)
+    lock = open(f"{RUN}/panel.lock", "a+")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:         # already open: close it
+        lock.seek(0)
+        try:
+            os.kill(int(lock.read()), signal.SIGTERM)
+        except (ValueError, ProcessLookupError):
+            pass
+        return
+    lock.truncate(0)
+    lock.write(str(os.getpid()))
+    lock.flush()
+
+    from ctypes import CDLL
+    CDLL("libgtk4-layer-shell.so.0")    # has to be loaded before GTK
+    import gi
+    gi.require_version("Gdk", "4.0")
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gtk4LayerShell", "1.0")
+    from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+    from gi.repository import Gtk4LayerShell as Layer
+
+    def label(css, text="", right=False, wrap=False):
+        w = Gtk.Label(label=text, xalign=1 if right else 0, hexpand=not right, css_classes=css.split())
+        if wrap:
+            w.set_wrap(True)
+            w.set_max_width_chars(40)
+        else:
+            w.set_ellipsize(Pango.EllipsizeMode.NONE if right else Pango.EllipsizeMode.MIDDLE)
+        return w
+
+    def row(*items, gap=12, top=0):
+        box = Gtk.Box(spacing=gap, margin_top=top)
+        for w in items:
+            box.append(w)
+        return box
+
+    def activate(app):
+        css = Gtk.CssProvider()
+        css.load_from_string(CSS)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+        win = Gtk.Window(application=app)
+        Layer.init_for_window(win)
+        Layer.set_namespace(win, "upload-watch")
+        Layer.set_layer(win, Layer.Layer.OVERLAY)
+        for edge in (Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT):
+            Layer.set_anchor(win, edge, True)
+        Layer.set_keyboard_mode(win, Layer.KeyboardMode.EXCLUSIVE)
+        for m in Gdk.Display.get_default().get_monitors():
+            if m.get_connector() == os.environ.get("WAYBAR_OUTPUT_NAME"):
+                Layer.set_monitor(win, m)
+
+        name, big = label("name"), label("big")
+        eta, speed = label("key", right=True), label("", right=True)
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, spacing=2)
+        side.append(eta)
+        side.append(speed)
+        blocks = Gtk.DrawingArea(content_height=16, margin_top=4)
+        amount, running = label(""), label("", right=True)
+        counts = row(amount, running, top=8)
+        note = label("", wrap=True)
+        note.set_margin_top(8)
+        strip = Gtk.DrawingArea(content_height=36, margin_top=6)
+        strip_title, strip_peak = label("faint", "Speed, last 2 minutes"), label("faint", right=True)
+        strip_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=14)
+        strip_box.append(row(strip_title, strip_peak))
+        strip_box.append(strip)
+        stub = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["stub"])
+
+        ticket = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["ticket"], width_request=396)
+        for w in (name, row(big, side), blocks, counts, note, strip_box, stub):
+            ticket.append(w)
+        # torn edge like the notification tickets; GTK doesn't draw a repeating CSS background here
+        edge = Gtk.DrawingArea(content_height=4)
+        paper = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["sheet"])
+        paper.append(ticket)
+        paper.append(edge)
+        sheet = Gtk.Revealer(child=paper, transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN,
+                             transition_duration=180, halign=Gtk.Align.END, valign=Gtk.Align.START)
+        root = Gtk.Box()
+        sheet.set_hexpand(True)
+        root.append(sheet)
+        win.set_child(root)
+
+        view = {}
+
+        def draw_blocks(_, cr, width, height):
+            s = view.get("s")
+            count, gap = 26, 3
+            size = (width - gap * (count - 1)) / count
+            full = count * (s["sent"] / s["size"] if s else 0)
+            for i in range(count):
+                x = i * (size + gap)
+                cr.set_source_rgb(0.118, 0.118, 0.180)
+                cr.rectangle(x, 0, size, height)
+                cr.fill()
+                part = min(1, max(0, full - i))
+                if part:
+                    cr.set_source_rgb(*COLOUR.get(s["status"], COLOUR["sending"]))
+                    cr.rectangle(x, 0, size * part, height)
+                    cr.fill()
+
+        def draw_strip(_, cr, width, height):
+            speeds = view["s"]["speeds"] if view.get("s") else []
+            step, top = width / 60, max(speeds, default=0) or 1
+            for i in range(60):
+                cr.set_source_rgb(0.118, 0.118, 0.180)
+                cr.rectangle(i * step, height - 2, step - 2, 2)
+                cr.fill()
+            for i, v in enumerate(speeds):
+                h = max(2, round(v / top * height / 3) * 3)
+                cr.set_source_rgb(0.651, 0.890, 0.631)
+                cr.rectangle((60 - len(speeds) + i) * step, height - h, step - 2, h)
+                cr.fill()
+
+        def draw_edge(_, cr, width, height):
+            cr.set_source_rgb(0.192, 0.196, 0.267)
+            for x in range(4, width, 24):
+                cr.rectangle(x, 0, min(16, width - x), height)
+            cr.fill()
+
+        edge.set_draw_func(draw_edge)
+        blocks.set_draw_func(draw_blocks)
+        strip.set_draw_func(draw_strip)
+
+        def refresh():
+            now, state = time.time(), load(STATE)
+            s = state.get("session")
+            if s and s["status"] not in ("done", "stopped") and now - state["ts"] > 15:
+                s = None
+            view["s"] = s
+            kind = s["status"] if s else "idle"
+            sending = kind in ("sending", "stuck")
+            name.set_label(s["name"] if s else "Uploads")
+            big.set_label({"idle": "Nothing uploading", "ready": "Not sending yet"}.get(kind)
+                          or f"{percent(s)}%")
+            big.set_css_classes(["big", kind] + (["words"] if kind in ("idle", "ready") else []))
+            side.set_visible(kind not in ("idle", "ready"))
+            blocks.set_visible(kind not in ("idle", "ready"))
+            counts.set_visible(kind not in ("idle", "ready"))
+            strip_box.set_visible(sending)
+            if s:
+                eta.set_label({"done": "Sent", "stopped": "Stopped", "stuck": "Stuck"}.get(kind) or time_left(s))
+                speed.set_label(mbps(s["rate"]) if sending else time.strftime("%H:%M", time.localtime(s["ended"] or now)))
+                amount.set_label(f"{mb(s['size'])} MB" if kind == "done" else f"about {mb(s['sent'])} of {mb(s['size'])} MB")
+                took = (s["ended"] or now) - (s["began"] or now)
+                running.set_label("" if s["late"] else f"{'took' if kind == 'done' else 'running'} {span(took)}"
+                                  if kind != "stopped" else "")
+                strip_peak.set_label(f"top {mbps(max(s['speeds'], default=0))}")
+            text = {"idle": "Choose a video in the browser and it shows up here.",
+                    "ready": f"The browser has this {mb(s['size']) if s else ''} MB video open. Progress starts when the site begins sending it.",
+                    "stuck": "No data is going out. Check the internet connection and keep the tab open.",
+                    "stopped": "The browser closed the video before all of it was sent.",
+                    "done": "Keep the tab open until the site says it is shared."}.get(kind, "")
+            note.set_label(text)
+            note.set_visible(bool(text))
+
+            past = load(HISTORY) or []
+            if kind == "done" and past and past[0]["at"] == s["ended"]:
+                past = past[1:]
+            if past != view.get("past"):
+                view["past"] = past
+                while stub.get_first_child():
+                    stub.remove(stub.get_first_child())
+                for h in past[:3]:
+                    day = time.localtime(h["at"])
+                    when = time.strftime("%H:%M" if day[:3] == time.localtime()[:3] else "%d %b", day)
+                    entry = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+                    entry.append(row(label("", h["name"]), label("faint", when, right=True)))
+                    entry.append(label("faint", f"{mb(h['size'])} MB" + ("" if h["late"] else
+                                 f" in {span(h['secs'])}, {mbps(h['size'] / h['secs'])}")))
+                    stub.append(entry)
+                stub.set_visible(bool(past))
+            blocks.queue_draw()
+            strip.queue_draw()
+            return True
+
+        def close(*_):
+            sheet.set_reveal_child(False)
+            GLib.timeout_add(190, app.quit)
+            return False
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", lambda _, key, *a: key == Gdk.KEY_Escape and (close(), True)[1])
+        win.add_controller(keys)
+        click = Gtk.GestureClick()
+        click.connect("pressed", lambda _, n, x, y: root.pick(x, y, Gtk.PickFlags.DEFAULT) in (root, sheet, None) and close())
+        root.add_controller(click)
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, close)
+
+        refresh()
+        GLib.timeout_add(500, refresh)
+        win.present()
+        GLib.idle_add(lambda: sheet.set_reveal_child(True))
+
+    app = Gtk.Application(application_id=None, flags=Gio.ApplicationFlags.NON_UNIQUE)
+    app.connect("activate", activate)
+    app.run(None)
+
+
+if __name__ == "__main__":
+    try:
+        {"bar": bar, "panel": panel}[sys.argv[1]]()
+    except (IndexError, KeyError):
+        sys.exit(__doc__)
+    except (BrokenPipeError, KeyboardInterrupt):
+        os._exit(0)

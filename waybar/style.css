@@ -326,6 +326,33 @@ tooltip {
 
 
 /* =========================
+   Browser upload progress (upload-watch)
+   ========================= */
+
+#custom-upload {
+    color: @overlay1;
+    padding: 0 5px;
+}
+
+#custom-upload.ready {
+    color: @text;
+}
+
+#custom-upload.sending {
+    color: @mauve;
+}
+
+#custom-upload.done {
+    color: @green;
+}
+
+#custom-upload.stuck,
+#custom-upload.stopped {
+    color: @red;
+}
+
+
+/* =========================
    Notifications (SwayNC)
    ========================= */
 

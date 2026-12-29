@@ -31,6 +31,7 @@
         "custom/sep",
         "clock",
         "custom/sep",
+        "custom/upload",
         "custom/notification"
     ],
 
@@ -90,6 +91,14 @@
         "on-click-middle": "swaync-client -C -sw",
         "escape": true,
         "tooltip": false
+    },
+
+    "custom/upload": {
+        "exec": "~/.local/bin/upload-watch bar",
+        "return-type": "json",
+        "restart-interval": 10,
+        "on-click": "~/.local/bin/upload-watch panel",
+        "tooltip": true
     },
 
     "custom/powermode": {
