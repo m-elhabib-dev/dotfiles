@@ -30,6 +30,12 @@
 !swaync/
 !swaync/**
 
+!swaylock/
+!swaylock/**
+
+!swayosd/
+!swayosd/**
+
 !claude/
 !claude/**
 

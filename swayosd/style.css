@@ -1,0 +1,67 @@
+/* SwayOSD, Catppuccin Mocha: a ticket stub, same idea as swaync/style.css.
+   Volume is a yellow bar. Brightness is a row of peach blocks, because
+   bin/system/brightness asks for a segmented bar. */
+@define-color paper #313244;
+@define-color ink #cdd6f4;
+@define-color base #1e1e2e;
+@define-color crust #11111b;
+@define-color yellow #f9e2af;
+@define-color peach #fab387;
+
+window#osd {
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+}
+
+/* Torn edge: 24px steps, 16px teeth, with a hard shadow under it. The teeth are
+   full-height columns that only show in the last 4px, below the plain paper.
+   (SwayNC's repeat-x row at the bottom isn't drawn in this window.) */
+window#osd #container {
+    margin: 0 0 3px 0;
+    padding: 14px 16px 18px 16px;
+    filter: drop-shadow(0 3px 0 @crust);
+    background-color: transparent;
+    background-image:
+        linear-gradient(@paper, @paper),
+        linear-gradient(to right, transparent 4px, @paper 4px, @paper 20px, transparent 20px);
+    background-repeat: no-repeat, repeat;
+    background-position: left top;
+    background-size: 100% calc(100% - 4px), 24px 100%;
+}
+
+window#osd image,
+window#osd label {
+    color: @ink;
+}
+window#osd label {
+    font-family: "JetBrains Mono", monospace;
+    font-weight: 800;
+}
+
+window#osd progressbar,
+window#osd segmentedprogress,
+window#osd trough,
+window#osd progress,
+window#osd segment {
+    min-height: 16px;
+    border-radius: 0;
+}
+window#osd trough,
+window#osd segment {
+    background: @base;
+}
+window#osd progress {
+    background: @yellow;
+}
+window#osd segment {
+    margin-left: 2px;
+}
+window#osd segment.active {
+    background: @peach;
+}
+window#osd progressbar:disabled progress {
+    background: #6c7086;
+}
