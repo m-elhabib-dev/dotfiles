@@ -162,7 +162,6 @@ alias lt='eza --tree --level=2 --icons'
 alias zi='zoxide query -i'
 
 # Git
-alias g='git'
 alias gs='git status'
 alias ga='git add'
 alias gaa='git add .'
@@ -238,6 +237,9 @@ alias sway-which="swaymsg -t subscribe -m '[\"window\"]' | jq -r 'select(.change
 
 alias mac='reims-ctl start mac'
 
+
+alias g='gthumb'
+alias m='mpv'
 # opencode
 export PATH=/home/pasha/.opencode/bin:$PATH
 
